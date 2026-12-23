@@ -14,6 +14,7 @@ import Search from './pages/Search'
 import Profile from './pages/Profile'
 import PlaylistDetail from './pages/PlaylistDetail'
 import Channel from './pages/Channel'
+import Settings from './pages/Settings'
 
 function WatchRouteWrapper() {
   const { id } = useParams()
@@ -50,6 +51,14 @@ export default function App(){
               element={
                 <ProtectedRoute>
                   <Profile />
+                </ProtectedRoute>
+              } 
+            />
+            <Route 
+              path="/settings" 
+              element={
+                <ProtectedRoute>
+                  <Settings />
                 </ProtectedRoute>
               } 
             />

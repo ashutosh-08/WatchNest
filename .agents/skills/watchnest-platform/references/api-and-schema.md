@@ -33,6 +33,7 @@ Database name: `videotube` (`src/constants.js`).
 - `PATCH /users/update-cover-image` — `verifyJWT`, `upload.single("coverImage")` -> `UpdateUserCover`
 - `GET /users/c/:username` — `optionalVerifyJWT` -> `getUserChannelProfile` (returns `isSubscribed: false` for guests; `404` if missing; includes `videosCount`; sorts by `videosCount`/`subscribersCount`/`createdAt` to pick the canonical account if duplicate usernames exist)
 - `GET /users/watch-history` — `verifyJWT` -> `getUserWatchHistory`
+- `DELETE /users/history` — `verifyJWT` -> `clearWatchHistory`
 
 ### `/videos` (`src/routes/video.routes.js` -> `src/controllers/video.controller.js`)
 - `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`, `userId`)
@@ -78,9 +79,9 @@ Database name: `videotube` (`src/constants.js`).
 | File | Role |
 | :--- | :--- |
 | `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
-| `services/api.service.js` | `userService`, `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
+| `services/api.service.js` | `userService` (`getChannelProfile`, `updateAccountDetails`, `changePassword`, `updateAvatar`, `updateCoverImage`, `clearWatchHistory`), `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
 | `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
-| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/login`, `/register`; Protected: `/upload`, `/profile`, `/settings`; Fallback: `* -> /` |
 | `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
 
 ---
@@ -96,5 +97,5 @@ Database name: `videotube` (`src/constants.js`).
 2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
 3. ~~**Cloudinary Cleanup:**~~ *(Resolved)* `UpdateVideo`, `deleteVideo`, `UpdateUserAvatar`, and `UpdateUserCover` now delete replaced/removed Cloudinary assets (`image`, `video`, `raw`) after DB success, and `deleteVideo` cascades MongoDB references.
 4. ~~**Unmounted Services & Broken Models:**~~ *(Resolved)* `likeService` and `playlistService` are mounted (`/likes`, `/playlists`), and `playlist.model.js` / `like.model.js` typos are resolved.
-5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings`, which redirects to `/` *(resolved `/channel/:username` via `Channel.jsx`)*.
+5. ~~**Missing Frontend Routes:**~~ *(Resolved)* `/channel/:username` (`Channel.jsx`) and `/settings` (`Settings.jsx`) are registered in `App.jsx`.
 6. ~~**Auth & Visibility Gaps:**~~ *(Resolved)* `optionalVerifyJWT` is attached to `GET /users/c/:username`, `GET /videos/:VideoID`, `GET /videos/:VideoID/storyboard`, and `POST /videos/:VideoID/views`; `isPublished: false` videos are restricted to their owner across video, comment, like, and playlist endpoints.

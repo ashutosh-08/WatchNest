@@ -122,6 +122,10 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const syncUser = useCallback((nextUser) => {
+    setUser((prev) => (typeof nextUser === 'function' ? nextUser(prev) : nextUser));
+  }, []);
+
   const value = {
     user,
     loading,
@@ -131,6 +135,7 @@ export function AuthProvider({ children }) {
     logout,
     updateProfile,
     updateAvatar,
+    syncUser,
     isAuthenticated: !!user,
   };
 

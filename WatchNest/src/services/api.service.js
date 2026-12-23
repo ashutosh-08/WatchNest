@@ -107,6 +107,21 @@ export const playlistService = {
 export const userService = {
   getChannelProfile: (username) =>
     api.get(`/users/c/${encodeURIComponent(username)}`),
+
+  updateAccountDetails: (fullName, email) =>
+    api.patch('/users/update-account', { fullName, email }),
+
+  changePassword: (oldPassword, newPassword, confirmPassword) =>
+    api.post('/users/change-password', { oldPassword, newPassword, confirmPassword }),
+
+  updateAvatar: (formData) =>
+    api.patch('/users/update-avatar', formData),
+
+  updateCoverImage: (formData) =>
+    api.patch('/users/update-cover-image', formData),
+
+  clearWatchHistory: () =>
+    api.delete('/users/history'),
 };
 
 export default {

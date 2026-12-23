@@ -69,3 +69,16 @@ Concise record of key architectural decisions and trade-offs across the WatchNes
 - **Consequences:**
   - Private/unpublished videos cannot be viewed, counted, commented on, liked, or added to playlists by other users.
   - Deleting or updating media avoids orphaned Cloudinary files without risking failed API responses if an external asset was already missing.
+
+---
+
+## ADR-006: Independent Settings Cards & Live `AuthContext` State Sync
+- **Status:** Accepted
+- **Context:** Users navigating to `/settings` from `Navbar.jsx` need to update profile details, avatar/cover branding, password, and watch history without losing unsaved work in other sections or needing a full page reload for the navbar to reflect updates.
+- **Decision:**
+  - **Independent Sections (`WatchNest/src/pages/Settings.jsx`):** Separate `/settings` into 4 self-contained cards (Profile Details, Channel Branding, Security, Watch History), each with its own submit handler, in-flight lock, and inline feedback.
+  - **Live Context Sync (`WatchNest/src/context/AuthContext.jsx`):** Expose `syncUser(nextUser)` so `Settings.jsx` can call `userService.*` directly while immediately syncing the updated user object into `AuthContext` (updating `Navbar.jsx` avatar and name live).
+  - **Backend Hardening (`src/controllers/user.controller.js` & `src/routes/user.routes.js`):** Enforce trimmed non-empty `fullName`, valid/unique `email` (`409` on conflict), minimum password length (`6+` chars), and add `DELETE /users/history` (`clearWatchHistory`).
+- **Consequences:**
+  - Each settings action is isolated, predictable, and immediately reflected across the app shell.
+  - `Navbar.jsx`'s `/settings` link now resolves to a protected settings page and all known codebase drift items in `api-and-schema.md` are resolved.

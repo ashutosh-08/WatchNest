@@ -304,26 +304,38 @@ const refreshAccessToken=asyncHandler(async(req,res)=>{
 
 //Change Current Password (tested!)
 
-const changeCurrentPassword = asyncHandler(async(req,res)=>{
-    //Take data from user to change password
-    const {oldPassword,newPassword,confirmPassword}= req.body
+const changeCurrentPassword = asyncHandler(async (req, res) => {
+    const oldPassword = req.body?.oldPassword?.trim() || "";
+    const newPassword = req.body?.newPassword?.trim() || "";
+    const confirmPassword = req.body?.confirmPassword?.trim() || "";
 
-    // find user details from db by getting user id through req.user because req.user= user if it comes from autho
-    const user= await User.findById(req.user._id)
-    // call function to check password
-    const checkoldPassword= await user.isPasswordCorrect(oldPassword) 
-    if(!checkoldPassword) throw new ApiError(400,"Invalid Old Password!")
-    //check if newPassword is equal to confirmPassword or not
-    if(newPassword!=confirmPassword) throw new ApiError(400,"New Password is not equal to Confirm Password!")
-    //if all correct then change the password
-    //we didnt directly save the data in db using findandUpdateUserId because we want to run a middleware "save" before saving data into db
-    user.password= newPassword
-    //but before save data in db we have to call "save" middleware which bcrypt the user Password
-    //we have call the "save" method from user because inside user.models save method is stored in userschema
-    await user.save({validateBeforeSave:false})
-    //response to user
-    return res.status(200).json(new ApiResponse(200,"Password changed successfully!"))       
-})
+    if (!oldPassword || !newPassword || !confirmPassword) {
+        throw new ApiError(400, "All password fields are required!");
+    }
+
+    if (newPassword.length < 6) {
+        throw new ApiError(400, "New password must be at least 6 characters!");
+    }
+
+    if (newPassword !== confirmPassword) {
+        throw new ApiError(400, "New Password is not equal to Confirm Password!");
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+        throw new ApiError(404, "User not found!");
+    }
+
+    const checkoldPassword = await user.isPasswordCorrect(oldPassword);
+    if (!checkoldPassword) {
+        throw new ApiError(400, "Invalid Old Password!");
+    }
+
+    user.password = newPassword;
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(200).json(new ApiResponse(200, {}, "Password changed successfully!"));
+});
 
 //Get Current User (tested!)
 
@@ -334,27 +346,42 @@ const getCurrentUser= asyncHandler(async(req,res)=>{
 
 //Update Account Details (tested!)
 
-const UpdateAccountDetails= asyncHandler(async(req,res)=>{
-    const {fullName,email}= req.body
-    //check if it is empty or not
-    if(!fullName && !email) throw new ApiError(400,"Full Name and Email is required!")
-    //fetch user data from db and directly update it because we dont have run any middleware before saving
-    //data into db like in password updating where we have to pass it through "save" method to bcrypt the password
-    const user= await User.findByIdAndUpdate(req.user?._id,
+const UpdateAccountDetails = asyncHandler(async (req, res) => {
+    const trimmedFullName = req.body?.fullName?.trim() || "";
+    const normalizedEmail = req.body?.email?.trim()?.toLowerCase() || "";
+
+    if (!trimmedFullName || !normalizedEmail) {
+        throw new ApiError(400, "Full Name and Email are required!");
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        throw new ApiError(400, "Please enter a valid email address!");
+    }
+
+    const emailInUse = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: req.user?._id },
+    }).select("_id");
+
+    if (emailInUse) {
+        throw new ApiError(409, "Email is already in use");
+    }
+
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
         {
-            $set:{
-                fullName,
-                //you can also pass it through email:email just an eg
-                email:email
-            }
+            $set: {
+                fullName: trimmedFullName,
+                email: normalizedEmail,
+            },
         },
-        {new:true}).select("-password")
-    //the third argument new:true gives the data of user after updation
-    
-    //send a response to user 
-    res.status(200)
-    .json(new ApiResponse(200,normalizeUserMedia(user),"Account Details Changed Successfully!"))    
-})
+        { new: true }
+    ).select("-password -refreshToken");
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalizeUserMedia(user), "Account Details Changed Successfully!"));
+});
 //Advice if you have to update file in db like coverImage, Avatar then keep it in a different controller,endpoints
 // it is a standard, if user only wants to update its image give save option and hit endpoint there,so we dont have to
 //save whole user text data in db again and again to reduce the congestion in network.
@@ -625,6 +652,22 @@ const getUserWatchHistory= asyncHandler(async(req,res)=>{
  when multiple files are submitted under the same form field, while
   "req.file" refers to a single uploaded file object, used when only one file is expected per form field*/  
 
+const clearWatchHistory = asyncHandler(async (req, res) => {
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
+        {
+            $set: {
+                watchHistory: [],
+            },
+        },
+        { new: true }
+    ).select("-password -refreshToken");
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalizeUserMedia(user), "Watch history cleared successfully!"));
+});
+
 export {
     registerUser,
     LoginUser,
@@ -637,4 +680,5 @@ export {
     UpdateUserCover,
     getUserChannelProfile,
     getUserWatchHistory,
+    clearWatchHistory,
 }

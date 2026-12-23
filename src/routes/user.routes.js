@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { registerUser, LoginUser, logoutUser, refreshAccessToken, changeCurrentPassword, getCurrentUser, UpdateAccountDetails, UpdateUserAvatar, UpdateUserCover, getUserChannelProfile, getUserWatchHistory } from "../controllers/user.controller.js";
+import { registerUser, LoginUser, logoutUser, refreshAccessToken, changeCurrentPassword, getCurrentUser, UpdateAccountDetails, UpdateUserAvatar, UpdateUserCover, getUserChannelProfile, getUserWatchHistory, clearWatchHistory } from "../controllers/user.controller.js";
 import { upload } from "../middlewares/multer.middleware.js";
 import { verifyJWT, optionalVerifyJWT } from "../middlewares/auth.middleware.js";
 
@@ -49,5 +49,6 @@ router.route("/c/:username").get(optionalVerifyJWT, getUserChannelProfile);
 
 // Get user watch history (requires JWT)
 router.route("/watch-history").get(verifyJWT, getUserWatchHistory);
+router.route("/history").delete(verifyJWT, clearWatchHistory);
 
 export default router;
