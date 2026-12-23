@@ -45,11 +45,19 @@ const getVideoComment = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Invalid Video ID!");
     }
 
-    //check if video exists in db
-    const videoDetails = await Video.findById(videoId);
+    const videoDetails = await Video.findById(videoId).select("owner isPublished");
 
     if (!videoDetails) {
         throw new ApiError(404, "Video not found!");
+    }
+
+    const isOwner = Boolean(
+        videoDetails.owner &&
+        req.user?._id &&
+        videoDetails.owner.toString() === req.user._id.toString()
+    );
+    if (videoDetails.isPublished === false && !isOwner) {
+        throw new ApiError(404, "Video not found or is private");
     }
 
     //get all comments on this video with user details
@@ -154,10 +162,12 @@ const AddComment = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Invalid Video ID!");
     }
 
-    //check if video exists
-    const video = await Video.findById(videoId);
+    const video = await Video.findById(videoId).select("owner isPublished");
     if (!video) {
         throw new ApiError(404, "Video not found!");
+    }
+    if (video.isPublished === false && video.owner?.toString() !== userId.toString()) {
+        throw new ApiError(404, "Video not found or is private");
     }
 
     //create comment in db

@@ -498,6 +498,7 @@ export default function Watch(){
   const [storyboard, setStoryboard] = useState(null)
   const [comments, setComments] = useState([])
   const [loading,setLoading]=useState(true)
+  const [fetchError, setFetchError] = useState('')
   const [commentText, setCommentText] = useState('')
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [submittingComment, setSubmittingComment] = useState(false)
@@ -578,6 +579,7 @@ export default function Watch(){
 
     const fetchData = async ()=>{
       setLoading(true)
+      setFetchError('')
       setVideo(null)
       setVideoLiked(false)
       setVideoLikesCount(0)
@@ -642,6 +644,12 @@ export default function Watch(){
       }catch(err){
         if (!isActive) return
         console.error('Failed to fetch:', err)
+        const status = err?.response?.status
+        if (status === 403 || status === 404) {
+          setFetchError('This video is private or unavailable.')
+        } else {
+          setFetchError(err?.response?.data?.message || 'This video is private or unavailable.')
+        }
         setLoading(false)
       }
     }
@@ -997,8 +1005,16 @@ export default function Watch(){
     </div>
   )
   if(!video) return (
-    <div className="text-center py-12">
-      <p className="text-xl text-white/70">Video not found</p>
+    <div className="max-w-2xl mx-auto bg-[#1C2128]/95 border border-white/10 rounded-2xl p-10 text-center my-8">
+      <p className="text-xl font-semibold text-white mb-2">
+        {fetchError || 'This video is private or unavailable.'}
+      </p>
+      <Link
+        to="/"
+        className="inline-block mt-3 px-4 py-2 rounded-lg border border-[#00F0FF]/50 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition text-sm"
+      >
+        Back to Home
+      </Link>
     </div>
   )
 
@@ -1046,7 +1062,14 @@ export default function Watch(){
 
         {/* Video Info */}
         <div className="bg-[#1C2128]/95 border border-white/10 rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.35)] p-6 mb-6">
-          <h1 className="text-3xl font-bold text-white mb-3">{video.title}</h1>
+          <div className="flex flex-wrap items-center gap-3 mb-3">
+            <h1 className="text-3xl font-bold text-white">{video.title}</h1>
+            {video.isPublished === false && (
+              <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/15 text-amber-300 border border-amber-300/40">
+                Unpublished
+              </span>
+            )}
+          </div>
           
           <div className="flex items-center justify-between mb-4 pb-4 border-b border-white/10">
             <div className="flex items-center gap-4">

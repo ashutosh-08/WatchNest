@@ -245,9 +245,12 @@ const addVideoToPlaylist = asyncHandler(async (req, res) => {
     const { videoId, playlistId } = req.params;
     assertValidId(videoId, "Video");
 
-    const video = await Video.findById(videoId).select("_id");
+    const video = await Video.findById(videoId).select("_id owner isPublished");
     if (!video) {
         throw new ApiError(404, "Video not found!");
+    }
+    if (video.isPublished === false && video.owner?.toString() !== req.user._id.toString()) {
+        throw new ApiError(404, "Video not found or is private");
     }
 
     await requireOwnedPlaylist(playlistId, req.user._id);

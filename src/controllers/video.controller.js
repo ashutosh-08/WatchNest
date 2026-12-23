@@ -1,10 +1,13 @@
 import { Video } from "../models/video.model.js";
 import { Like } from "../models/like.model.js";
 import { Subscription } from "../models/subsciption.models.js";
+import { Comment } from "../models/comment.model.js";
+import { Playlist } from "../models/playlist.model.js";
+import { User } from "../models/user.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import { uploadOnCloudinary } from "../utils/cloudinary.js";
+import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
 import { enqueueStoryboardGeneration, isStoryboardEnabled } from "../services/storyboard.service.js";
 import mongoose from "mongoose";
 import fs from "fs";
@@ -276,6 +279,12 @@ const getVideobyId = asyncHandler(async (req, res) => {
     if (!video || video.length === 0) throw new ApiError(404, "Video not found!");
 
     const ownerId = video[0]?.ownerDetails?._id;
+    const isOwner = Boolean(
+        ownerId && req.user?._id && ownerId.toString() === req.user._id.toString()
+    );
+    if (video[0].isPublished === false && !isOwner) {
+        throw new ApiError(404, "Video not found or is private");
+    }
     const [likesCount, likedDoc, subscribersCount, subscribedDoc] = await Promise.all([
         Like.countDocuments({ video: VideoID }),
         req.user?._id
@@ -309,24 +318,35 @@ const getVideobyId = asyncHandler(async (req, res) => {
 const UpdateVideo = asyncHandler(async (req, res) => {
     const VideoID = req.params.VideoID;
 
-    if (!VideoID) throw new ApiError(400, "Video ID is required!");
+    if (!VideoID) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        throw new ApiError(400, "Video ID is required!");
+    }
 
-    if (!mongoose.Types.ObjectId.isValid(VideoID)) throw new ApiError(400, "Invalid Video ID!");
+    if (!mongoose.Types.ObjectId.isValid(VideoID)) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        throw new ApiError(400, "Invalid Video ID!");
+    }
 
-    // Get inputs to be updated
     const { description, title } = req.body;
 
-    if (!description || !title) throw new ApiError(400, "Title and description are required!");
+    if (!description || !title) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        throw new ApiError(400, "Title and description are required!");
+    }
 
-    // Verify ownership
     const video = await Video.findById(VideoID);
-    if (!video) throw new ApiError(404, "Video not found!");
+    if (!video) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        throw new ApiError(404, "Video not found!");
+    }
     
     if (video.owner.toString() !== req.user._id.toString()) {
+        if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
         throw new ApiError(403, "You can only update your own videos!");
     }
 
-    // Update thumbnail if provided
+    const previousThumbnail = video.thumbnail;
     let updatedFields = {
         title: title,
         description: description
@@ -345,13 +365,15 @@ const UpdateVideo = asyncHandler(async (req, res) => {
     const updatedVideo = await Video.findByIdAndUpdate(VideoID, {
         $set: updatedFields
     }, { new: true });
+
+    if (updatedFields.thumbnail && previousThumbnail && previousThumbnail !== updatedFields.thumbnail) {
+        await deleteFromCloudinary(previousThumbnail, "image");
+    }
     
     return res.status(200)
         .json(new ApiResponse(200, normalizeVideoMedia(updatedVideo), "Video Updated Successfully!"));
 });
 
-
-// Delete video
 const deleteVideo = asyncHandler(async (req, res) => {
     const VideoID = req.params.VideoID;
     
@@ -363,12 +385,35 @@ const deleteVideo = asyncHandler(async (req, res) => {
     
     if (!video) throw new ApiError(404, "Video not found!");
 
-    // Verify ownership
     if (video.owner.toString() !== req.user._id.toString()) {
         throw new ApiError(403, "You can only delete your own videos!");
     }
 
-    await Video.findByIdAndDelete(VideoID);
+    const commentIds = await Comment.find({ video: VideoID }).distinct("_id");
+    const likeFilter = commentIds.length
+        ? { $or: [{ video: VideoID }, { comment: { $in: commentIds } }] }
+        : { video: VideoID };
+
+    await Promise.all([
+        Video.findByIdAndDelete(VideoID),
+        Like.deleteMany(likeFilter),
+        Comment.deleteMany({ video: VideoID }),
+        Playlist.updateMany({ videos: VideoID }, { $pull: { videos: VideoID } }),
+        User.updateMany({ watchHistory: VideoID }, { $pull: { watchHistory: VideoID } }),
+    ]);
+
+    const cleanupTargets = [
+        { url: video.videoFile, type: "video" },
+        { url: video.thumbnail, type: "image" },
+        { url: video.storyboardSpriteUrl, type: "image" },
+        { url: video.storyboardVttUrl, type: "raw" },
+    ].filter((item) => Boolean(item.url));
+
+    if (cleanupTargets.length > 0) {
+        await Promise.allSettled(
+            cleanupTargets.map((item) => deleteFromCloudinary(item.url, item.type))
+        );
+    }
 
     return res.status(200)
         .json(new ApiResponse(200, {}, "Video Deleted Successfully!"));
@@ -575,6 +620,18 @@ const incrementVideoViews = asyncHandler(async(req,res)=>{
 
     if(!mongoose.Types.ObjectId.isValid(VideoID)) throw new ApiError(400, "Invalid Video ID!");
 
+    const existingVideo = await Video.findById(VideoID).select("isPublished owner");
+    if(!existingVideo) throw new ApiError(404, "Video not found!");
+
+    const isOwner = Boolean(
+        existingVideo.owner &&
+        req.user?._id &&
+        existingVideo.owner.toString() === req.user._id.toString()
+    );
+    if (existingVideo.isPublished === false && !isOwner) {
+        throw new ApiError(404, "Video not found or is private");
+    }
+
     const video = await Video.findByIdAndUpdate(
         VideoID,
         {
@@ -583,8 +640,6 @@ const incrementVideoViews = asyncHandler(async(req,res)=>{
         { new: true }
     );
 
-    if(!video) throw new ApiError(404, "Video not found!");
-
     return res.status(200)
     .json(new ApiResponse(200, normalizeVideoMedia(video), "View count incremented!"))
 })
@@ -592,10 +647,19 @@ const incrementVideoViews = asyncHandler(async(req,res)=>{
 const getVideoStoryboard = asyncHandler(async (req, res) => {
     const VideoID = getValidatedVideoId(req.params.VideoID);
     const video = await Video.findById(VideoID).select(
-        "storyboardStatus storyboardSpriteUrl storyboardVttUrl storyboardIntervalSec storyboardThumbWidth storyboardThumbHeight"
+        "owner isPublished storyboardStatus storyboardSpriteUrl storyboardVttUrl storyboardIntervalSec storyboardThumbWidth storyboardThumbHeight"
     );
 
     if (!video) throw new ApiError(404, "Video not found!");
+
+    const isOwner = Boolean(
+        video.owner &&
+        req.user?._id &&
+        video.owner.toString() === req.user._id.toString()
+    );
+    if (video.isPublished === false && !isOwner) {
+        throw new ApiError(404, "Video not found or is private");
+    }
 
     const normalized = normalizeVideoMedia(video);
     const cues =

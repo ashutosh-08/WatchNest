@@ -28,9 +28,16 @@ const toggleTargetLike = async ({ targetField, targetId, userId, Model, label })
         throw new ApiError(400, `Invalid ${label} ID!`);
     }
 
-    const target = await Model.findById(targetId).select("_id");
+    const target = await Model.findById(targetId).select("_id owner isPublished");
     if (!target) {
         throw new ApiError(404, `${label} not found!`);
+    }
+    if (
+        targetField === "video" &&
+        target.isPublished === false &&
+        target.owner?.toString() !== userId.toString()
+    ) {
+        throw new ApiError(404, "Video not found or is private");
     }
 
     const filter = { [targetField]: targetId, likedBy: userId };

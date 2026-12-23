@@ -56,3 +56,16 @@ Concise record of key architectural decisions and trade-offs across the WatchNes
 - **Consequences:**
   - Guest viewers can browse any creator channel without auth errors, while authenticated viewers see live subscription state.
   - Unpublished videos remain hidden from public channel pages.
+
+---
+
+## ADR-005: Unpublished Video Privacy & Upload-First / Best-Effort Cloudinary Cleanup
+- **Status:** Accepted
+- **Context:** Videos with `isPublished: false` were previously accessible via direct ID lookups and interaction endpoints, and replacing or deleting media left orphaned assets in Cloudinary and stale references in MongoDB.
+- **Decision:**
+  - **Privacy Enforcement:** Gate `GET /videos/:VideoID`, `GET /videos/:VideoID/storyboard`, `POST /videos/:VideoID/views`, comment read/add, video like toggle, and playlist video add so `isPublished: false` videos return `404` ("Video not found or is private") to non-owners while remaining accessible to the owner.
+  - **NoSQL Cascade (`deleteVideo`):** Query `Comment.find({ video: VideoID }).distinct("_id")` before deleting comments so `Like.deleteMany` removes both video likes and comment likes, and `$pull` the video ID from `Playlist.videos` and `User.watchHistory`.
+  - **Cloudinary Cleanup (`src/utils/cloudinary.js`):** Add `deleteFromCloudinary(assetUrl, resourceType)` using `extractCloudinaryPublicId` (preserving nested folders after `/upload/(?:v\d+/)?` and keeping extensions only for `raw` `.vtt` files). Always upload and persist to MongoDB first, then delete the previous asset only when `previousUrl && previousUrl !== newUrl` inside a non-throwing `try/catch`.
+- **Consequences:**
+  - Private/unpublished videos cannot be viewed, counted, commented on, liked, or added to playlists by other users.
+  - Deleting or updating media avoids orphaned Cloudinary files without risking failed API responses if an external asset was already missing.

@@ -1,7 +1,7 @@
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {ApiError} from  "../utils/ApiError.js"
 import {User} from "../models/user.model.js"
-import {uploadOnCloudinary} from "../utils/cloudinary.js"
+import {uploadOnCloudinary, deleteFromCloudinary} from "../utils/cloudinary.js"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from 'jsonwebtoken'
 import mongoose from "mongoose";
@@ -361,50 +361,65 @@ const UpdateAccountDetails= asyncHandler(async(req,res)=>{
 
 // Update Avatar (tested!)
 
-const UpdateUserAvatar= asyncHandler(async(req,res)=>{
-    //Take input file from user since we have to take a single file so we use req.file instead of req.files middleware
-    const AvatarLocalPath =req.file?.path
-    //check 
-    if(!AvatarLocalPath) throw new ApiError(400,"Upload avatar!")
-    // upload on clodinary
-    const avatar= await uploadOnCloudinary(AvatarLocalPath)
-    //check if uploaded successfully or not
-    if(!mediaUrl(avatar)) throw new ApiError(400,"Error in Uploading on avatar!")
-    // upload in db
-    const user= await User.findByIdAndUpdate(req.user?._id,{
-        $set:{
-            avatar: mediaUrl(avatar)
-        }
-    },{new:true}).select("-password")
-    // send resopnse to user
-    res.status(200)
-    .json(new ApiResponse(200,normalizeUserMedia(user),"Avatar Changed Successfully!"))
-})
+const UpdateUserAvatar = asyncHandler(async (req, res) => {
+    const AvatarLocalPath = req.file?.path;
+    if (!AvatarLocalPath) throw new ApiError(400, "Upload avatar!");
 
-// we use $set method to send update those data which we want not all the data
+    const existingUser = await User.findById(req.user?._id).select("avatar");
+    const previousAvatar = existingUser?.avatar;
 
-    //Upload CoverImage (tested!)
+    const avatar = await uploadOnCloudinary(AvatarLocalPath);
+    const nextAvatar = mediaUrl(avatar);
+    if (!nextAvatar) throw new ApiError(400, "Error in Uploading on avatar!");
 
-    const UpdateUserCover= asyncHandler(async(req,res)=>{
-        //Take input file from user since we have to take a single file so we use req.file instead of req.files middleware
-        const CoverLocalPath =req.file?.path
-        //check 
-        if(!CoverLocalPath) throw new ApiError(400,"Upload Cover image!")
-        // upload on clodinary
-        const coverImg= await uploadOnCloudinary(CoverLocalPath)
-        //check if uploaded successfully or not
-        if(!mediaUrl(coverImg)) throw new ApiError(400,"Error in Uploading on Cover img!")
-        // upload in db
-        const user= await User.findByIdAndUpdate(req.user?._id,{
-            $set:{
-                coverImage: mediaUrl(coverImg)
-            }
-        },{new:true}).select("-password")
-        // send resopnse to user
-        res.status(200)
-        .json(new ApiResponse(200,normalizeUserMedia(user),"Cover img Changed Successfully!"))
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
+        {
+            $set: {
+                avatar: nextAvatar,
+            },
+        },
+        { new: true }
+    ).select("-password -refreshToken");
 
-})
+    if (previousAvatar && previousAvatar !== nextAvatar) {
+        await deleteFromCloudinary(previousAvatar, "image");
+    }
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalizeUserMedia(user), "Avatar Changed Successfully!"));
+});
+
+const UpdateUserCover = asyncHandler(async (req, res) => {
+    const CoverLocalPath = req.file?.path;
+    if (!CoverLocalPath) throw new ApiError(400, "Upload Cover image!");
+
+    const existingUser = await User.findById(req.user?._id).select("coverImage");
+    const previousCover = existingUser?.coverImage;
+
+    const coverImg = await uploadOnCloudinary(CoverLocalPath);
+    const nextCover = mediaUrl(coverImg);
+    if (!nextCover) throw new ApiError(400, "Error in Uploading on Cover img!");
+
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
+        {
+            $set: {
+                coverImage: nextCover,
+            },
+        },
+        { new: true }
+    ).select("-password -refreshToken");
+
+    if (previousCover && previousCover !== nextCover) {
+        await deleteFromCloudinary(previousCover, "image");
+    }
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalizeUserMedia(user), "Cover img Changed Successfully!"));
+});
 //(tested!)
 // Get user details to display on profile using aggrgation pipelines
 

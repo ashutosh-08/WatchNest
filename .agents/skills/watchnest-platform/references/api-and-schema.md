@@ -38,12 +38,12 @@ Database name: `videotube` (`src/constants.js`).
 - `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`, `userId`)
 - `POST /videos/upload` — `verifyJWT`, `upload.fields([videoFile, thumbnail])` -> `UploadVideo`
 - `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
-- `GET /videos/:VideoID/storyboard` — `getVideoStoryboard`
+- `GET /videos/:VideoID/storyboard` — `optionalVerifyJWT` -> `getVideoStoryboard` (owner-only if `isPublished: false`)
 - `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
-- `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`, `subscribersCount`, `isSubscribed`)
-- `POST /videos/:VideoID/views` — `incrementVideoViews`
-- `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo`
-- `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo`
+- `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`, `subscribersCount`, `isSubscribed`; returns `404` to non-owners if `isPublished: false`)
+- `POST /videos/:VideoID/views` — `optionalVerifyJWT` -> `incrementVideoViews` (owner-only if `isPublished: false`)
+- `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo` (cleans up replaced Cloudinary thumbnail)
+- `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo` (cascades MongoDB `Comment`, `Like`, `Playlist`, `User.watchHistory` & cleans up Cloudinary video/thumbnail/storyboard assets)
 - `PATCH /videos/:VideoID/toggle-publish` — `verifyJWT` -> `togglePublishStatus`
 
 ### `/comments` (`src/routes/comment.routes.js` -> `src/controllers/comment.controller.js`)
@@ -94,7 +94,7 @@ Database name: `videotube` (`src/constants.js`).
 ## 5. Known Codebase Drift Backlog
 1. ~~**Optional Thumbnail Crash:**~~ *(Resolved)* `src/controllers/video.controller.js` (`UploadVideo`) now uses `req.files?.thumbnail?.[0]?.path` and `req.files?.videoFile?.[0]?.path`.
 2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
-3. **Cloudinary Cleanup:** `UpdateVideo` and `deleteVideo` do not remove replaced/deleted Cloudinary media assets.
+3. ~~**Cloudinary Cleanup:**~~ *(Resolved)* `UpdateVideo`, `deleteVideo`, `UpdateUserAvatar`, and `UpdateUserCover` now delete replaced/removed Cloudinary assets (`image`, `video`, `raw`) after DB success, and `deleteVideo` cascades MongoDB references.
 4. ~~**Unmounted Services & Broken Models:**~~ *(Resolved)* `likeService` and `playlistService` are mounted (`/likes`, `/playlists`), and `playlist.model.js` / `like.model.js` typos are resolved.
 5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings`, which redirects to `/` *(resolved `/channel/:username` via `Channel.jsx`)*.
-6. **Auth & Visibility Gaps:** `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner *(resolved `optionalVerifyJWT` on `GET /users/c/:username`)*.
+6. ~~**Auth & Visibility Gaps:**~~ *(Resolved)* `optionalVerifyJWT` is attached to `GET /users/c/:username`, `GET /videos/:VideoID`, `GET /videos/:VideoID/storyboard`, and `POST /videos/:VideoID/views`; `isPublished: false` videos are restricted to their owner across video, comment, like, and playlist endpoints.

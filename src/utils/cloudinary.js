@@ -56,4 +56,45 @@ const uploadOnCloudinary = async (localFilePath) => {
     }
 };
     
-export {uploadOnCloudinary}
+const extractCloudinaryPublicId = (assetUrl, resourceType = "image") => {
+    if (!assetUrl || typeof assetUrl !== "string") return null;
+    try {
+        const parsed = new URL(assetUrl);
+        if (!parsed.hostname.endsWith("cloudinary.com")) return null;
+
+        const uploadMarker = "/upload/";
+        const uploadIndex = parsed.pathname.indexOf(uploadMarker);
+        if (uploadIndex === -1) return null;
+
+        let afterUpload = parsed.pathname.slice(uploadIndex + uploadMarker.length);
+        const versionMatch = afterUpload.match(/(?:^|\/)v\d+\//);
+        if (versionMatch) {
+            afterUpload = afterUpload.slice(versionMatch.index + versionMatch[0].length);
+        }
+
+        const decoded = decodeURIComponent(afterUpload).replace(/^\/+/, "");
+        if (!decoded) return null;
+
+        if (resourceType === "raw") {
+            return decoded;
+        }
+        return decoded.replace(/\.[^./]+$/, "");
+    } catch {
+        return null;
+    }
+};
+
+const deleteFromCloudinary = async (assetUrl, resourceType = "image") => {
+    const publicId = extractCloudinaryPublicId(assetUrl, resourceType);
+    if (!publicId) return null;
+
+    try {
+        ensureCloudinaryConfigured();
+        return await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+    } catch (error) {
+        console.error("Error deleting from Cloudinary:", error);
+        return null;
+    }
+};
+
+export { uploadOnCloudinary, deleteFromCloudinary };
