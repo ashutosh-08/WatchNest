@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { registerUser, LoginUser, logoutUser, refreshAccessToken, changeCurrentPassword, getCurrentUser, UpdateAccountDetails, UpdateUserAvatar, UpdateUserCover, getUserChannelProfile, getUserWatchHistory } from "../controllers/user.controller.js";
 import { upload } from "../middlewares/multer.middleware.js";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJWT, optionalVerifyJWT } from "../middlewares/auth.middleware.js";
 
 const router = Router();
 
@@ -45,7 +45,7 @@ router.route("/update-avatar").patch(verifyJWT, upload.single("avatar"), UpdateU
 router.route("/update-cover-image").patch(verifyJWT, upload.single("coverImage"), UpdateUserCover);
 
 // Get user channel profile (public route, can optionally verify for subscription status)
-router.route("/c/:username").get(getUserChannelProfile);
+router.route("/c/:username").get(optionalVerifyJWT, getUserChannelProfile);
 
 // Get user watch history (requires JWT)
 router.route("/watch-history").get(verifyJWT, getUserWatchHistory);

@@ -481,7 +481,7 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
 export default function Watch(){
   const {id} = useParams()
   const navigate = useNavigate()
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, loading: authLoading } = useAuth()
   const [video,setVideo] = useState(null)
   const [videoLiked, setVideoLiked] = useState(false)
   const [videoLikesCount, setVideoLikesCount] = useState(0)
@@ -581,6 +581,8 @@ export default function Watch(){
       setVideo(null)
       setVideoLiked(false)
       setVideoLikesCount(0)
+      setIsSubscribed(false)
+      setOwnerSubscribersCount(0)
       setStoryboard(null)
       setComments([])
       try{
@@ -598,6 +600,10 @@ export default function Watch(){
         setVideo(normalizedVideo)
         setVideoLiked(Boolean(videoData?.isLiked))
         setVideoLikesCount(Number(videoData?.likesCount) || 0)
+        setIsSubscribed(Boolean(videoData?.isSubscribed))
+        setOwnerSubscribersCount(
+          Number(videoData?.subscribersCount ?? videoData?.ownerDetails?.subscribersCount) || 0
+        )
         setLoading(false)
 
         // Load non-critical data in parallel so video starts immediately.
@@ -923,8 +929,10 @@ export default function Watch(){
   }
 
   useEffect(() => {
-    setOwnerSubscribersCount(Number(videoOwner.subscribersCount) || 0)
-  }, [videoOwner.subscribersCount, ownerId])
+    setOwnerSubscribersCount(
+      Number(video?.subscribersCount ?? videoOwner.subscribersCount) || 0
+    )
+  }, [video?.subscribersCount, videoOwner.subscribersCount, ownerId])
 
   useEffect(() => {
     const initialProgress = Math.round((bountyCurrentSubscribers / bountyTargetSubscribers) * 100)
@@ -933,7 +941,7 @@ export default function Watch(){
 
   useEffect(() => {
     const fetchSubscriptionState = async () => {
-      if (!ownerId) return
+      if (!ownerId || authLoading) return
 
       try {
         const res = await subscriptionService.getChannelSubscribers(ownerId)
@@ -955,7 +963,7 @@ export default function Watch(){
     }
 
     fetchSubscriptionState()
-  }, [ownerId, isAuthenticated, user?._id])
+  }, [ownerId, isAuthenticated, authLoading, user?._id])
 
   const handleToggleSubscription = async () => {
     if (!isAuthenticated || !ownerId || isOwnVideo || subscribing) return

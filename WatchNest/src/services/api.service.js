@@ -25,6 +25,9 @@ export const videoService = {
   getUserVideos: (page = 1, limit = 10) =>
     api.get('/videos/my-videos', { params: { page, limit } }),
 
+  getChannelVideos: (userId, page = 1, limit = 24) =>
+    api.get('/videos', { params: { userId, page, limit } }),
+
   incrementViews: (videoId) =>
     api.post(`/videos/${videoId}/views`),
 
@@ -101,7 +104,13 @@ export const playlistService = {
     api.get(`/playlists/${playlistId}`),
 };
 
+export const userService = {
+  getChannelProfile: (username) =>
+    api.get(`/users/c/${encodeURIComponent(username)}`),
+};
+
 export default {
+  userService,
   videoService,
   commentService,
   likeService,

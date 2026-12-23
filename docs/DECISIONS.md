@@ -43,3 +43,16 @@ Concise record of key architectural decisions and trade-offs across the WatchNes
 - **Consequences:**
   - Adding the same video twice is idempotent and never creates duplicate entries in `Playlist.videos`.
   - Only the playlist creator can mutate or delete a playlist, while public playlist views remain accessible and exclude unpublished/deleted videos.
+
+---
+
+## ADR-004: Public Channel Profiles with `optionalVerifyJWT` & Owner-Filtered Video Feeds
+- **Status:** Accepted
+- **Context:** `/channel/:username` must be publicly viewable by logged-out guests while still returning accurate `isSubscribed` status for signed-in users, and must display only the creator's published videos and playlists.
+- **Decision:**
+  - **Optional Auth (`src/routes/user.routes.js` & `src/controllers/user.controller.js`):** Attach `optionalVerifyJWT` to `GET /users/c/:username`, normalize `username?.trim().toLowerCase()`, omit `email` from the public projection, return `404` if not found, and compute `isSubscribed` safely when `req.user` is `null`.
+  - **Owner Filter (`src/controllers/video.controller.js`):** Extend `GET /videos` (`getAllVideos`) with an optional `userId` query parameter (validated as a Mongoose ObjectId) paired with `isPublished: true`.
+  - **Frontend (`WatchNest/src/pages/Channel.jsx`):** Render channel banner, avatar, subscriber count, **Videos** and **Playlists** tabs, and an optimistic **Subscribe / Supporter** toggle (or **Manage Channel** link to `/profile` for the owner).
+- **Consequences:**
+  - Guest viewers can browse any creator channel without auth errors, while authenticated viewers see live subscription state.
+  - Unpublished videos remain hidden from public channel pages.

@@ -1,5 +1,6 @@
 import { Video } from "../models/video.model.js";
 import { Like } from "../models/like.model.js";
+import { Subscription } from "../models/subsciption.models.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -274,17 +275,29 @@ const getVideobyId = asyncHandler(async (req, res) => {
 
     if (!video || video.length === 0) throw new ApiError(404, "Video not found!");
 
-    const [likesCount, likedDoc] = await Promise.all([
+    const ownerId = video[0]?.ownerDetails?._id;
+    const [likesCount, likedDoc, subscribersCount, subscribedDoc] = await Promise.all([
         Like.countDocuments({ video: VideoID }),
         req.user?._id
             ? Like.findOne({ video: VideoID, likedBy: req.user._id }).select("_id").lean()
             : Promise.resolve(null),
+        ownerId ? Subscription.countDocuments({ channel: ownerId }) : Promise.resolve(0),
+        ownerId && req.user?._id
+            ? Subscription.findOne({ channel: ownerId, subscriber: req.user._id }).select("_id").lean()
+            : Promise.resolve(null),
     ]);
 
+    const normalizedVideo = normalizeVideoMedia(video[0]);
+    if (normalizedVideo.ownerDetails) {
+        normalizedVideo.ownerDetails.subscribersCount = subscribersCount;
+    }
+
     const videoPayload = {
-        ...normalizeVideoMedia(video[0]),
+        ...normalizedVideo,
         likesCount,
         isLiked: Boolean(likedDoc),
+        subscribersCount,
+        isSubscribed: Boolean(subscribedDoc),
     };
 
     return res.status(200)
@@ -396,16 +409,27 @@ const togglePublishStatus = asyncHandler(async (req, res) => {
 
 // Get all videos with pagination and search
 const getAllVideos = asyncHandler(async(req,res)=>{
-    const {page = 1, limit = 10, sortBy = 'createdAt', sortType = 'desc', query = ''} = req.query;
+    const {page = 1, limit = 10, sortBy = 'createdAt', sortType = 'desc', query = '', userId = ''} = req.query;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 10);
 
-    // Build filter for search
     const filter = {
-        $or: [
-            { title: { $regex: query, $options: 'i' } },
-            { description: { $regex: query, $options: 'i' } }
-        ],
-        isPublished: true
+        isPublished: { $ne: false }
     };
+
+    if (query?.trim()) {
+        filter.$or = [
+            { title: { $regex: query.trim(), $options: 'i' } },
+            { description: { $regex: query.trim(), $options: 'i' } }
+        ];
+    }
+
+    if (userId?.trim()) {
+        if (!mongoose.Types.ObjectId.isValid(userId)) {
+            throw new ApiError(400, "Invalid User ID!");
+        }
+        filter.owner = new mongoose.Types.ObjectId(userId);
+    }
 
     // Build sort object
     const sortObject = {};
@@ -433,10 +457,10 @@ const getAllVideos = asyncHandler(async(req,res)=>{
             $sort: sortObject
         },
         {
-            $skip: (page - 1) * parseInt(limit)
+            $skip: (pageNum - 1) * limitNum
         },
         {
-            $limit: parseInt(limit)
+            $limit: limitNum
         },
         {
             $project: {
@@ -468,8 +492,8 @@ const getAllVideos = asyncHandler(async(req,res)=>{
     .json(new ApiResponse(200, {
         videos: videos.map(normalizeVideoMedia),
         totalVideos,
-        page: parseInt(page),
-        totalPages: Math.ceil(totalVideos / parseInt(limit))
+        page: pageNum,
+        totalPages: Math.ceil(totalVideos / limitNum)
     }, "Videos fetched successfully!"))
 })
 

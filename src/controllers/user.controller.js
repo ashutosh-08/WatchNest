@@ -408,91 +408,106 @@ const UpdateUserAvatar= asyncHandler(async(req,res)=>{
 //(tested!)
 // Get user details to display on profile using aggrgation pipelines
 
-const getUserChannelProfile = asyncHandler(async(req,res)=>{
-    //whenever we go to user profile we get user's username in url so we get users username through url
-    //for it we use params
-    const{username}= req.params
-    //check
-    if(!username?.trim()) throw new ApiError(400,"username is missing!")
-    //now we find the user by username in db and gets it id and perform aggragtion piplines
-    //but we dont have to do this long process, because we can directly fetch the user by writing a pipline with $match
-    const channel = await User.aggregate([{
-        // in first pipline we match the username with db
-        $match:{
-            username:username?.toLowerCase()
-        }
-    },
-        {
-            //In second pipline we perform the left join, means we add the subscription document data into user data
-            //through $lookup method
-            //we have find or match the user_id with ids of channel in diff documents
-            $lookup: {
-                from:"subscriptions",
-                localField: "_id",
-                foreignField:"channel",
-                as:"subscribers"
-            },
-        },    
-        {    
-            //In this pipline we will write a pipline to find the channels subscribed
-            //by the user by lookup method by matching user_id with subsciber
-            $lookup:{
-                from:"subscriptions",
-                localField:"_id",
-                foreignField:"subscriber",
-                as:"subscribed"
-            }
-        },
-        {
-            //In this pipline we will add the additional pipelined data into user document
-            // by addFields method
-            
-            $addFields:{
-                Subscribers:{
-                    //now we have to add the data we collected through lookup using $size method
-                    //write in a string with $sign because it became a field
-                    $size:"$subscribers"
-                },
-                Subscribed:{
-                    //for subscribed channel
-                    $size:"$subscribed"
-                },
-                isSubscribed:{
-                    //It will give user information that he has subscibed the channnel or not
-                    //using the $condition method{if,then,else} in $in(it can check in an object or in an array about a data)
-                    $cond:{
-                        if:{$in:[req.user?._id,"$subscribers.subscriber"]},
-                        then:true,
-                        else:false
-                    }
-                }
-            }
-        },
-        {
-            //In this pipline we will project the data we want to project on to 
-            //user profile using the $project method(it will project only selected fields)
-            $project:{
-                username:1,
-                fullName:1,
-                Subscribers:1,
-                Subscribed:1,
-                isSubscribed:1,
-                avatar:1,
-                coverImage:1,
-                email:1,
+const getUserChannelProfile = asyncHandler(async (req, res) => {
+    const normalizedUsername = req.params?.username?.trim()?.toLowerCase();
+    if (!normalizedUsername) {
+        throw new ApiError(400, "Username is missing!");
+    }
 
-            }
-        }  
-        
-        
-    ])
-    //check if channel exists or not
-    if(!channel.length) throw new ApiError(400,"Channel does not exist!")
-     //send response to user
-    res.status(200)
-    .json(new ApiResponse(200,normalizeUserMedia(channel[0]),"User channel fetched successfully!"))
-        
-})
+    const viewerId = req.user?._id ? new mongoose.Types.ObjectId(req.user._id) : null;
+
+    const channel = await User.aggregate([
+        {
+            $match: {
+                username: normalizedUsername,
+            },
+        },
+        {
+            $lookup: {
+                from: "subscriptions",
+                localField: "_id",
+                foreignField: "channel",
+                as: "subscribers",
+            },
+        },
+        {
+            $lookup: {
+                from: "subscriptions",
+                localField: "_id",
+                foreignField: "subscriber",
+                as: "subscribed",
+            },
+        },
+        {
+            $lookup: {
+                from: "videos",
+                localField: "_id",
+                foreignField: "owner",
+                pipeline: [
+                    {
+                        $match: {
+                            isPublished: { $ne: false },
+                        },
+                    },
+                    {
+                        $project: { _id: 1 },
+                    },
+                ],
+                as: "ownedVideos",
+            },
+        },
+        {
+            $addFields: {
+                videosCount: {
+                    $size: "$ownedVideos",
+                },
+                subscribersCount: {
+                    $size: "$subscribers",
+                },
+                channelsSubscribedToCount: {
+                    $size: "$subscribed",
+                },
+                isSubscribed: viewerId
+                    ? {
+                          $in: [viewerId, "$subscribers.subscriber"],
+                      }
+                    : false,
+            },
+        },
+        {
+            $sort: {
+                videosCount: -1,
+                subscribersCount: -1,
+                createdAt: 1,
+            },
+        },
+        {
+            $limit: 1,
+        },
+        {
+            $project: {
+                _id: 1,
+                username: 1,
+                fullName: 1,
+                fullname: "$fullName",
+                videosCount: 1,
+                subscribersCount: 1,
+                channelsSubscribedToCount: 1,
+                isSubscribed: 1,
+                avatar: 1,
+                coverImage: 1,
+            },
+        },
+    ]);
+
+    if (!channel.length) {
+        throw new ApiError(404, "Channel does not exist!");
+    }
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalizeUserMedia(channel[0]), "User channel fetched successfully!"));
+});
 
 //Get user watch History (tested!)
 

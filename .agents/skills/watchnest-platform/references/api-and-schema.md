@@ -31,16 +31,16 @@ Database name: `videotube` (`src/constants.js`).
 - `PATCH /users/update-account` — `verifyJWT` -> `UpdateAccountDetails`
 - `PATCH /users/update-avatar` — `verifyJWT`, `upload.single("avatar")` -> `UpdateUserAvatar`
 - `PATCH /users/update-cover-image` — `verifyJWT`, `upload.single("coverImage")` -> `UpdateUserCover`
-- `GET /users/c/:username` — `getUserChannelProfile` *(drift: needs optional auth for `isSubscribed`)*
+- `GET /users/c/:username` — `optionalVerifyJWT` -> `getUserChannelProfile` (returns `isSubscribed: false` for guests; `404` if missing; includes `videosCount`; sorts by `videosCount`/`subscribersCount`/`createdAt` to pick the canonical account if duplicate usernames exist)
 - `GET /users/watch-history` — `verifyJWT` -> `getUserWatchHistory`
 
 ### `/videos` (`src/routes/video.routes.js` -> `src/controllers/video.controller.js`)
-- `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`)
+- `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`, `userId`)
 - `POST /videos/upload` — `verifyJWT`, `upload.fields([videoFile, thumbnail])` -> `UploadVideo`
 - `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
 - `GET /videos/:VideoID/storyboard` — `getVideoStoryboard`
 - `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
-- `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`)
+- `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`, `subscribersCount`, `isSubscribed`)
 - `POST /videos/:VideoID/views` — `incrementVideoViews`
 - `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo`
 - `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo`
@@ -78,9 +78,9 @@ Database name: `videotube` (`src/constants.js`).
 | File | Role |
 | :--- | :--- |
 | `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
-| `services/api.service.js` | `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
+| `services/api.service.js` | `userService`, `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
 | `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
-| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
 | `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
 
 ---
@@ -96,5 +96,5 @@ Database name: `videotube` (`src/constants.js`).
 2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
 3. **Cloudinary Cleanup:** `UpdateVideo` and `deleteVideo` do not remove replaced/deleted Cloudinary media assets.
 4. ~~**Unmounted Services & Broken Models:**~~ *(Resolved)* `likeService` and `playlistService` are mounted (`/likes`, `/playlists`), and `playlist.model.js` / `like.model.js` typos are resolved.
-5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings` and `Watch.jsx` links to `/channel/:username`, both of which redirect to `/`.
-6. **Auth & Visibility Gaps:** `GET /users/c/:username` checks `req.user?._id` without optional-auth middleware; `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner.
+5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings`, which redirects to `/` *(resolved `/channel/:username` via `Channel.jsx`)*.
+6. **Auth & Visibility Gaps:** `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner *(resolved `optionalVerifyJWT` on `GET /users/c/:username`)*.

@@ -253,14 +253,37 @@ export default function Home() {
                       </Link>
 
                       <div className="mt-3 flex gap-3">
-                        <img
-                          src={getAvatarSrc(owner.avatar, ownerDisplay)}
-                          alt={ownerDisplay}
-                          className="w-8 h-8 rounded-full object-cover border border-white/20"
-                        />
+                        {owner.username ? (
+                          <Link to={`/channel/${owner.username}`} className="shrink-0">
+                            <img
+                              src={getAvatarSrc(owner.avatar, ownerDisplay)}
+                              alt={ownerDisplay}
+                              className="w-8 h-8 rounded-full object-cover border border-white/20 hover:border-[#00F0FF] transition"
+                            />
+                          </Link>
+                        ) : (
+                          <img
+                            src={getAvatarSrc(owner.avatar, ownerDisplay)}
+                            alt={ownerDisplay}
+                            className="w-8 h-8 rounded-full object-cover border border-white/20"
+                          />
+                        )}
                         <div className="min-w-0">
-                          <h3 className="font-semibold leading-tight line-clamp-2">{video.title}</h3>
-                          <p className="text-sm text-[#00F0FF] truncate mt-1">{ownerUsername}</p>
+                          <Link to={`/watch/${video._id}`} className="block">
+                            <h3 className="font-semibold leading-tight line-clamp-2 hover:text-[#00F0FF] transition">
+                              {video.title}
+                            </h3>
+                          </Link>
+                          {owner.username ? (
+                            <Link
+                              to={`/channel/${owner.username}`}
+                              className="text-sm text-[#00F0FF] hover:underline truncate mt-1 block"
+                            >
+                              {ownerUsername}
+                            </Link>
+                          ) : (
+                            <p className="text-sm text-[#00F0FF] truncate mt-1">{ownerUsername}</p>
+                          )}
                           <p className="text-sm text-white/65 truncate">
                             {formatViews(video.views || 0)} | {formatDate(video.createdAt)} | {formatDuration(video.duration || 0)}
                           </p>
