@@ -47,6 +47,9 @@ Identify affected layers in `src/` (backend) and `WatchNest/src/` (frontend). Re
 3. Register every navigation link target in `WatchNest/src/App.jsx`.
 4. In `WatchNest/src/pages/Watch.jsx`, preserve `StoryboardVideoPlayer`'s `overlayHost` tracking (`ready`, `enterfullscreen`, `exitfullscreen`, `fullscreenchange`) and `createPortal` rendering for `#xywh` sprite-cropped previews.
 
+### 5b. Record Architectural Decisions (`docs/DECISIONS.md`)
+When introducing a new subsystem or non-trivial architectural trade-off (indexes, auth patterns, media pipelines, UI state strategies), append a short ADR entry to `docs/DECISIONS.md` covering Context, Decision, and Consequences.
+
 ### 6. Verify Conventions & Build (Non-Blocking)
 Run from the repository root before finishing:
 - `node .agents/skills/watchnest-platform/scripts/verify_watchnest_conventions.mjs --strict` (pass `--help` to inspect checks)

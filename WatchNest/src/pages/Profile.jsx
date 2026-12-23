@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { videoService } from '../services/api.service';
+import { videoService, likeService } from '../services/api.service';
 
 const STATUS_THEME = {
   none: 'bg-white/10 text-white/75 border-white/20',
@@ -18,6 +18,11 @@ export default function Profile() {
   const [retryingIds, setRetryingIds] = useState([]);
   const [togglingPublishIds, setTogglingPublishIds] = useState([]);
   const [deletingIds, setDeletingIds] = useState([]);
+  const [activeTab, setActiveTab] = useState('videos');
+  const [likedVideos, setLikedVideos] = useState([]);
+  const [loadingLiked, setLoadingLiked] = useState(false);
+  const [likedError, setLikedError] = useState('');
+  const [hasLoadedLiked, setHasLoadedLiked] = useState(false);
 
   const getAvatarSrc = (avatar, name = 'User') => {
     if (avatar) return avatar;
@@ -49,6 +54,28 @@ export default function Profile() {
   useEffect(() => {
     fetchMyVideos();
   }, []);
+
+  const fetchLikedVideos = async () => {
+    try {
+      setLoadingLiked(true);
+      setLikedError('');
+      const res = await likeService.getUserLikes();
+      const list = res?.data?.data;
+      setLikedVideos(Array.isArray(list) ? list : []);
+      setHasLoadedLiked(true);
+    } catch (error) {
+      setLikedError(error?.response?.data?.message || 'Failed to fetch liked videos');
+      setLikedVideos([]);
+    } finally {
+      setLoadingLiked(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'liked' && !hasLoadedLiked) {
+      fetchLikedVideos();
+    }
+  }, [activeTab, hasLoadedLiked]);
 
   const totalReadyStoryboards = useMemo(
     () => videos.filter((video) => video?.storyboard?.status === 'ready').length,
@@ -186,18 +213,74 @@ export default function Profile() {
         </div>
 
       <div className="mt-8 bg-[#1C2128]/95 border border-white/10 rounded-2xl shadow-[0_18px_40px_rgba(0,0,0,0.35)] p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-2xl font-semibold text-white">My Videos</h2>
+        <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('videos')}
+              className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
+                activeTab === 'videos'
+                  ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
+                  : 'bg-white/5 text-white/70 border-white/10 hover:text-white'
+              }`}
+            >
+              My Videos
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('liked')}
+              className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
+                activeTab === 'liked'
+                  ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
+                  : 'bg-white/5 text-white/70 border-white/10 hover:text-white'
+              }`}
+            >
+              Liked Videos
+            </button>
+          </div>
           <button
             type="button"
-            onClick={fetchMyVideos}
+            onClick={activeTab === 'videos' ? fetchMyVideos : fetchLikedVideos}
             className="px-3 py-2 text-sm rounded-lg border border-[#00F0FF]/50 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition"
           >
             Refresh List
           </button>
         </div>
 
-        {loadingVideos ? (
+        {activeTab === 'liked' ? (
+          loadingLiked ? (
+            <div className="py-10 text-center text-white/60">Loading liked videos...</div>
+          ) : likedError ? (
+            <div className="py-10 text-center text-rose-300">{likedError}</div>
+          ) : likedVideos.length === 0 ? (
+            <div className="py-10 text-center text-white/60">No liked videos yet.</div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {likedVideos.map((video) => (
+                <Link
+                  key={video._id}
+                  to={`/watch/${video._id}`}
+                  className="border border-white/10 bg-white/[0.03] rounded-xl overflow-hidden hover:border-[#00F0FF]/50 transition group"
+                >
+                  <img
+                    src={video.thumbnail || '/placeholder.png'}
+                    alt={video.title}
+                    className="w-full h-40 object-cover border-b border-white/10"
+                  />
+                  <div className="p-3">
+                    <h3 className="text-white font-semibold truncate group-hover:text-[#00F0FF] transition">
+                      {video.title}
+                    </h3>
+                    <p className="text-xs text-white/65 mt-1">
+                      {video?.ownerDetails?.fullName || video?.ownerDetails?.username || 'Unknown creator'}
+                    </p>
+                    <p className="text-xs text-white/50 mt-0.5">{video.views || 0} views</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )
+        ) : loadingVideos ? (
           <div className="py-10 text-center text-white/60">Loading videos...</div>
         ) : videoError ? (
           <div className="py-10 text-center text-rose-300">{videoError}</div>

@@ -5,6 +5,7 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { User } from "../models/user.model.js";
 import { Video } from "../models/video.model.js";
 import { Comment } from "../models/comment.model.js";
+import { Like } from "../models/like.model.js";
 
 const toHttps = (url) => {
     if (!url || typeof url !== "string") return url;
@@ -96,8 +97,40 @@ const getVideoComment = asyncHandler(async (req, res) => {
         }
     ]);
 
+    const commentIds = comments.map((c) => c._id);
+    const viewerId = req.user?._id ? new mongoose.Types.ObjectId(req.user._id) : null;
+    const likeStats = commentIds.length
+        ? await Like.aggregate([
+              { $match: { comment: { $in: commentIds } } },
+              {
+                  $group: {
+                      _id: "$comment",
+                      likesCount: { $sum: 1 },
+                      isLiked: {
+                          $max: viewerId ? { $cond: [{ $eq: ["$likedBy", viewerId] }, 1, 0] } : 0,
+                      },
+                  },
+              },
+          ])
+        : [];
+    const likeStatsMap = new Map(
+        likeStats.map((entry) => [
+            entry._id.toString(),
+            { likesCount: entry.likesCount, isLiked: Boolean(entry.isLiked) },
+        ])
+    );
+
+    const enrichedComments = comments.map((comment) => {
+        const stats = likeStatsMap.get(comment._id.toString()) || { likesCount: 0, isLiked: false };
+        return {
+            ...normalizeCommentMedia(comment),
+            likesCount: stats.likesCount,
+            isLiked: stats.isLiked,
+        };
+    });
+
     return res.status(200)
-        .json(new ApiResponse(200, comments.map(normalizeCommentMedia), "Comments fetched successfully!"));
+        .json(new ApiResponse(200, enrichedComments, "Comments fetched successfully!"));
 });
 //Add a Comment on a Video
 
@@ -138,7 +171,13 @@ const AddComment = asyncHandler(async (req, res) => {
     await comment.populate("owner", "username avatar fullName");
 
     return res.status(201)
-        .json(new ApiResponse(201, normalizeCommentMedia(comment), "Comment added successfully!"));
+        .json(
+            new ApiResponse(
+                201,
+                { ...normalizeCommentMedia(comment), likesCount: 0, isLiked: false },
+                "Comment added successfully!"
+            )
+        );
 });
 
 //Update a Comment

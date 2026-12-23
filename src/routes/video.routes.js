@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJWT, optionalVerifyJWT } from "../middlewares/auth.middleware.js";
 import { upload } from "../middlewares/multer.middleware.js";
 import {
     deleteVideo,
@@ -40,7 +40,7 @@ router.route("/:VideoID/storyboard").get(getVideoStoryboard);
 router.route("/:VideoID/storyboard/retry").post(verifyJWT, retryVideoStoryboard);
 
 // Get video by ID (public)
-router.route("/:VideoID").get(getVideobyId);
+router.route("/:VideoID").get(optionalVerifyJWT, getVideobyId);
 
 // Increment video views (public)
 router.route("/:VideoID/views").post(incrementVideoViews);

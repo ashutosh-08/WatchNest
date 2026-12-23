@@ -13,7 +13,7 @@ Database name: `videotube` (`src/constants.js`).
 | `Video` | `src/models/video.model.js` | `videoFile` (String), `thumbnail` (String), `title` (String), `description` (String), `duration` (Number), `views` (Number, default 0), `isPublished` (Boolean, default true), `owner` (ObjectId), `storyboardStatus` (`none\|processing\|ready\|failed`), `storyboardSpriteUrl` (String), `storyboardVttUrl` (String), `storyboardIntervalSec` (Number, 5), `storyboardThumbWidth` (Number, 160), `storyboardThumbHeight` (Number, 90) | `owner` -> `User` |
 | `Comment` | `src/models/comment.model.js` | `content` (String), `video` (ObjectId), `owner` (ObjectId) | `video` -> `Video`, `owner` -> `User` |
 | `Subscription` | `src/models/subsciption.models.js` | `subscriber` (ObjectId), `channel` (ObjectId) | `subscriber` -> `User`, `channel` -> `User` |
-| `Like` *(unmounted)* | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId) | `Comment`, `Video`, `User`, `Tweet` |
+| `Like` | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId); partial unique indexes on `{ video, likedBy }` & `{ comment, likedBy }` | `Comment`, `Video`, `User`, `Tweet` |
 | `Playlist` *(unmounted)* | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
 | `Tweet` *(unmounted)* | `src/models/tweet.model.js` | `content` (String), `owner` (ObjectId) | `owner` -> `User` |
 
@@ -40,14 +40,14 @@ Database name: `videotube` (`src/constants.js`).
 - `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
 - `GET /videos/:VideoID/storyboard` — `getVideoStoryboard`
 - `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
-- `GET /videos/:VideoID` — `getVideobyId`
+- `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`)
 - `POST /videos/:VideoID/views` — `incrementVideoViews`
 - `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo`
 - `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo`
 - `PATCH /videos/:VideoID/toggle-publish` — `verifyJWT` -> `togglePublishStatus`
 
 ### `/comments` (`src/routes/comment.routes.js` -> `src/controllers/comment.controller.js`)
-- `GET /comments/:videoId` — `getVideoComment`
+- `GET /comments/:videoId` — `optionalVerifyJWT` -> `getVideoComment` (includes `likesCount`, `isLiked`)
 - `POST /comments/:videoId/add` — `verifyJWT` -> `AddComment`
 - `PATCH /comments/:commentId/update` — `verifyJWT` -> `UpdateComment`
 - `DELETE /comments/:commentId/delete` — `verifyJWT` -> `DeleteComment`
@@ -56,6 +56,11 @@ Database name: `videotube` (`src/constants.js`).
 - `PATCH /subscriptions/c/:channelId` — `verifyJWT` -> `toggleSubscription`
 - `GET /subscriptions/c/:channelId/subscribers` — `getUserChannelSubscribers`
 - `GET /subscriptions/u/:userId/subscribed` — `getSubscribedChannels`
+
+### `/likes` (`src/routes/like.routes.js` -> `src/controllers/like.controller.js`)
+- `PATCH /likes/toggle/v/:videoId` — `verifyJWT` -> `toggleVideoLike` (`{ isLiked, likesCount }`)
+- `PATCH /likes/toggle/c/:commentId` — `verifyJWT` -> `toggleCommentLike` (`{ isLiked, likesCount }`)
+- `GET /likes/user` — `verifyJWT` -> `getLikedVideos` (most recently liked published videos)
 
 ---
 
@@ -81,6 +86,6 @@ Database name: `videotube` (`src/constants.js`).
 1. ~~**Optional Thumbnail Crash:**~~ *(Resolved)* `src/controllers/video.controller.js` (`UploadVideo`) now uses `req.files?.thumbnail?.[0]?.path` and `req.files?.videoFile?.[0]?.path`.
 2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
 3. **Cloudinary Cleanup:** `UpdateVideo` and `deleteVideo` do not remove replaced/deleted Cloudinary media assets.
-4. **Unmounted Services & Broken Models:** `likeService` and `playlistService` have no backend routes; ~~`playlist.model.js` uses lowercase `type: string`; `like.model.js` sets `tweet.ref: "User"` instead of `"Tweet"`~~ *(model typos resolved)*.
+4. **Unmounted Services & Broken Models:** `playlistService` has no backend routes; ~~`likeService` has no backend routes; `playlist.model.js` uses lowercase `type: string`; `like.model.js` sets `tweet.ref: "User"` instead of `"Tweet"`~~ *(like routes and model typos resolved)*.
 5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings` and `Watch.jsx` links to `/channel/:username`, both of which redirect to `/`.
 6. **Auth & Visibility Gaps:** `GET /users/c/:username` checks `req.user?._id` without optional-auth middleware; `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner.

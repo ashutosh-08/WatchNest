@@ -1,36 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { videoService, commentService, subscriptionService } from '../services/api.service'
+import { videoService, commentService, subscriptionService, likeService } from '../services/api.service'
 import { useAuth } from '../context/AuthContext'
 import Plyr from 'plyr'
 
 const COMMENT_EMOJIS = ['😀', '😂', '😍', '🔥', '👏', '👍', '❤️', '🎉', '😎', '🤩', '🙌', '💯']
-const USE_PROGRESS_ANCHORED_PREVIEW = true
-
-const isStoryboardDebugEnabled = () => {
-  if (!import.meta.env.DEV || typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem('wn_storyboard_debug') === '1'
-  } catch {
-    return false
-  }
-}
-
-const logStoryboardDebug = (...args) => {
-  if (!isStoryboardDebugEnabled()) return
-  console.log('[storyboard-preview]', ...args)
-}
+const PAGE_LOAD_INSTANCE_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+const VIEW_INCREMENT_GUARD = new Set()
 
 const parseVttTimeToSeconds = (raw = '') => {
-  const parts = String(raw).trim().split(':')
-  if (parts.length < 3) return NaN
-  const hh = Number(parts[0] || 0)
-  const mm = Number(parts[1] || 0)
-  const ss = Number(parts[2] || 0)
-  if (![hh, mm, ss].every(Number.isFinite)) return NaN
-  return hh * 3600 + mm * 60 + ss
+  const text = String(raw || '').trim()
+  const match = text.match(/(\d{1,}):(\d{2}):(\d{2})(?:[.,](\d{1,3}))?/)
+  if (!match) return NaN
+
+  const hh = Number(match[1] || 0)
+  const mm = Number(match[2] || 0)
+  const ss = Number(match[3] || 0)
+  const msRaw = String(match[4] || '0').slice(0, 3).padEnd(3, '0')
+  const ms = Number(msRaw)
+
+  if (![hh, mm, ss, ms].every(Number.isFinite)) return NaN
+  return hh * 3600 + mm * 60 + ss + ms / 1000
 }
 
 const parseVttToCues = (text = '', vttUrl = '') => {
@@ -248,7 +240,12 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
       Number(videoEl?.duration) ||
       Number(durationSec) ||
       Number(resolvedCues[resolvedCues.length - 1]?.end || 0)
-    const hoverTime = duration > 0 ? safeRatio * duration : Number(cue.start || 0)
+    const cueStartTime = Number(cue?.start)
+    const hoverTime = Number.isFinite(cueStartTime)
+      ? cueStartTime
+      : duration > 0
+        ? safeRatio * duration
+        : 0
     const cueWidth = Number(cue?.w) || 160
     const cueHeight = Number(cue?.h) || 90
     const rawLeft = Number(layout?.leftPx)
@@ -256,16 +253,15 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
     const rawProgressTop = Number(layout?.progressTopPx)
 
     let safeLeft = Number.isFinite(rawLeft) ? rawLeft : 0
-    if (USE_PROGRESS_ANCHORED_PREVIEW && Number.isFinite(rawHostWidth) && rawHostWidth > 0) {
+    if (Number.isFinite(rawHostWidth) && rawHostWidth > 0) {
       const minLeft = cueWidth / 2 + 8
       const maxLeft = Math.max(minLeft, rawHostWidth - cueWidth / 2 - 8)
       safeLeft = Math.min(Math.max(safeLeft, minLeft), maxLeft)
     }
 
-    const safeTop =
-      USE_PROGRESS_ANCHORED_PREVIEW && Number.isFinite(rawProgressTop)
-        ? Math.max(8, rawProgressTop - cueHeight - 14)
-        : null
+    const safeTop = Number.isFinite(rawProgressTop)
+      ? Math.max(8, rawProgressTop - cueHeight - 14)
+      : null
 
     setHoverPreview({
       visible: true,
@@ -285,12 +281,7 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
       setHoverPreview((prev) => (prev.visible ? { ...prev, visible: false } : prev))
     }
 
-    if (USE_PROGRESS_ANCHORED_PREVIEW && progressEl) {
-      logStoryboardDebug('bind strategy=progress', {
-        mediaKey,
-        fullscreenActive: Boolean(playerRef.current?.fullscreen?.active),
-      })
-
+    if (progressEl) {
       const handleProgressMove = (event) => {
         const hostRect = hostEl.getBoundingClientRect()
         const progressRect = progressEl.getBoundingClientRect()
@@ -323,11 +314,6 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
         hostEl.removeEventListener('mouseleave', hidePreview)
       }
     }
-
-    logStoryboardDebug('bind strategy=host-fallback', {
-      mediaKey,
-      hasProgressElement: Boolean(progressEl),
-    })
 
     const handleHostMove = (event) => {
       const hostRect = hostEl.getBoundingClientRect()
@@ -402,7 +388,7 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
               className="absolute pointer-events-none z-[999]"
               style={{
                 left: `${hoverPreview.left}px`,
-                ...(USE_PROGRESS_ANCHORED_PREVIEW && Number.isFinite(hoverPreview.top)
+                ...(Number.isFinite(hoverPreview.top)
                   ? { top: `${hoverPreview.top}px` }
                   : { bottom: '64px' }),
                 transform: 'translateX(-50%)',
@@ -432,8 +418,13 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
 
 export default function Watch(){
   const {id} = useParams()
+  const navigate = useNavigate()
   const { user, isAuthenticated } = useAuth()
   const [video,setVideo] = useState(null)
+  const [videoLiked, setVideoLiked] = useState(false)
+  const [videoLikesCount, setVideoLikesCount] = useState(0)
+  const [togglingVideoLike, setTogglingVideoLike] = useState(false)
+  const [likingCommentIds, setLikingCommentIds] = useState([])
   const [storyboard, setStoryboard] = useState(null)
   const [comments, setComments] = useState([])
   const [loading,setLoading]=useState(true)
@@ -451,6 +442,29 @@ export default function Watch(){
   const [bountyProgress, setBountyProgress] = useState(0)
   const subscribeButtonRef = useRef(null)
   const bountyBarRef = useRef(null)
+  const incrementViewIfNeeded = useCallback(() => {
+    if (!id) return
+
+    const guardKey = `${PAGE_LOAD_INSTANCE_ID}:${id}`
+    if (VIEW_INCREMENT_GUARD.has(guardKey)) return
+    VIEW_INCREMENT_GUARD.add(guardKey)
+
+    videoService
+      .incrementViews(id)
+      .then((res) => {
+        const serverViews = Number(res?.data?.data?.views)
+        setVideo((prev) => {
+          if (!prev) return prev
+          if (Number.isFinite(serverViews)) {
+            return { ...prev, views: serverViews }
+          }
+          return { ...prev, views: Number(prev.views || 0) + 1 }
+        })
+      })
+      .catch((error) => {
+        console.error('Failed to increment views:', error)
+      })
+  }, [id])
 
   const getAvatarSrc = (avatar, name = 'User') => {
     if (avatar) return avatar
@@ -495,6 +509,8 @@ export default function Watch(){
     const fetchData = async ()=>{
       setLoading(true)
       setVideo(null)
+      setVideoLiked(false)
+      setVideoLikesCount(0)
       setStoryboard(null)
       setComments([])
       try{
@@ -510,6 +526,8 @@ export default function Watch(){
             }
           : null
         setVideo(normalizedVideo)
+        setVideoLiked(Boolean(videoData?.isLiked))
+        setVideoLikesCount(Number(videoData?.likesCount) || 0)
         setLoading(false)
 
         // Load non-critical data in parallel so video starts immediately.
@@ -586,11 +604,13 @@ export default function Watch(){
     }
   }, [id])
 
+  useEffect(() => {
+    incrementViewIfNeeded()
+  }, [incrementViewIfNeeded])
+
   const handleFirstPlay = useCallback(() => {
-    videoService.incrementViews(id).catch((error) => {
-      console.error('Failed to increment views:', error)
-    })
-  }, [id])
+    incrementViewIfNeeded()
+  }, [incrementViewIfNeeded])
 
   const handleAddComment = async (e) => {
     e.preventDefault()
@@ -612,6 +632,86 @@ export default function Watch(){
   const handleAddEmoji = (emoji) => {
     setCommentText((prev) => `${prev}${emoji}`)
     setShowEmojiPicker(false)
+  }
+
+  const handleToggleVideoLike = async () => {
+    if (!isAuthenticated) {
+      navigate('/login')
+      return
+    }
+    if (!id || togglingVideoLike) return
+
+    const prevLiked = videoLiked
+    const prevCount = videoLikesCount
+    setTogglingVideoLike(true)
+    setVideoLiked(!prevLiked)
+    setVideoLikesCount(Math.max(0, prevCount + (prevLiked ? -1 : 1)))
+
+    try {
+      const res = await likeService.toggleVideoLike(id)
+      const payload = res?.data?.data
+      if (typeof payload?.isLiked === 'boolean') setVideoLiked(payload.isLiked)
+      if (typeof payload?.likesCount === 'number') setVideoLikesCount(payload.likesCount)
+    } catch {
+      setVideoLiked(prevLiked)
+      setVideoLikesCount(prevCount)
+    } finally {
+      setTogglingVideoLike(false)
+    }
+  }
+
+  const handleToggleCommentLike = async (commentId) => {
+    if (!isAuthenticated) {
+      navigate('/login')
+      return
+    }
+    if (!commentId || likingCommentIds.includes(commentId)) return
+
+    const target = comments.find((c) => c._id === commentId)
+    if (!target) return
+
+    const prevLiked = Boolean(target.isLiked)
+    const prevCount = Number(target.likesCount) || 0
+
+    setLikingCommentIds((prev) => [...prev, commentId])
+    setComments((prev) =>
+      prev.map((c) =>
+        c._id !== commentId
+          ? c
+          : {
+              ...c,
+              isLiked: !prevLiked,
+              likesCount: Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+            }
+      )
+    )
+
+    try {
+      const res = await likeService.toggleCommentLike(commentId)
+      const payload = res?.data?.data
+      setComments((prev) =>
+        prev.map((c) =>
+          c._id !== commentId
+            ? c
+            : {
+                ...c,
+                isLiked: typeof payload?.isLiked === 'boolean' ? payload.isLiked : !prevLiked,
+                likesCount:
+                  typeof payload?.likesCount === 'number'
+                    ? payload.likesCount
+                    : Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+              }
+        )
+      )
+    } catch {
+      setComments((prev) =>
+        prev.map((c) =>
+          c._id !== commentId ? c : { ...c, isLiked: prevLiked, likesCount: prevCount }
+        )
+      )
+    } finally {
+      setLikingCommentIds((prev) => prev.filter((item) => item !== commentId))
+    }
   }
 
   const videoOwner = resolveOwnerData(video)
@@ -809,7 +909,22 @@ export default function Watch(){
                 </p>
               </div>
             </div>
-            {isAuthenticated && !isOwnVideo && (
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleToggleVideoLike}
+                disabled={togglingVideoLike}
+                aria-pressed={videoLiked}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                  videoLiked
+                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/60 shadow-[0_0_16px_rgba(0,240,255,0.2)]'
+                    : 'bg-white/5 text-white/85 border-white/15 hover:bg-white/10'
+                }`}
+              >
+                <span>{videoLiked ? '♥' : '♡'}</span>
+                <span>{videoLikesCount}</span>
+              </button>
+              {isAuthenticated && !isOwnVideo && (
               <motion.button
                 ref={subscribeButtonRef}
                 onClick={handleToggleSubscription}
@@ -848,6 +963,7 @@ export default function Watch(){
                 )}
               </motion.button>
             )}
+            </div>
           </div>
 
           {hasActiveBounty && (
@@ -992,6 +1108,22 @@ export default function Watch(){
                     </span>
                   </div>
                   <p className="text-white/85 mt-1">{comment.content}</p>
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCommentLike(comment._id)}
+                      disabled={likingCommentIds.includes(comment._id)}
+                      aria-pressed={Boolean(comment.isLiked)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                        comment.isLiked
+                          ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
+                          : 'bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <span>{comment.isLiked ? '♥' : '♡'}</span>
+                      <span>{Number(comment.likesCount) || 0}</span>
+                    </button>
+                  </div>
                 </div>
                     </>
                   )

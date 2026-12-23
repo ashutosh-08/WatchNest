@@ -1,11 +1,11 @@
 import { Router } from "express";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJWT, optionalVerifyJWT } from "../middlewares/auth.middleware.js";
 import { AddComment, getVideoComment, UpdateComment, DeleteComment } from "../controllers/comment.controller.js";
 
 const router = Router();
 
 // Route to get all comments on a video (No auth required)
-router.route("/:videoId").get(getVideoComment);
+router.route("/:videoId").get(optionalVerifyJWT, getVideoComment);
 
 // Route to add a comment on a video (Auth required)
 router.route("/:videoId/add").post(verifyJWT, AddComment);

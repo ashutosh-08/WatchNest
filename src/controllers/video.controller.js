@@ -1,4 +1,5 @@
 import { Video } from "../models/video.model.js";
+import { Like } from "../models/like.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -272,9 +273,22 @@ const getVideobyId = asyncHandler(async (req, res) => {
     ]);
 
     if (!video || video.length === 0) throw new ApiError(404, "Video not found!");
-     
+
+    const [likesCount, likedDoc] = await Promise.all([
+        Like.countDocuments({ video: VideoID }),
+        req.user?._id
+            ? Like.findOne({ video: VideoID, likedBy: req.user._id }).select("_id").lean()
+            : Promise.resolve(null),
+    ]);
+
+    const videoPayload = {
+        ...normalizeVideoMedia(video[0]),
+        likesCount,
+        isLiked: Boolean(likedDoc),
+    };
+
     return res.status(200)
-        .json(new ApiResponse(200, normalizeVideoMedia(video[0]), "Video Fetched Successfully!"));
+        .json(new ApiResponse(200, videoPayload, "Video Fetched Successfully!"));
 });
 
 
