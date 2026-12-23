@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { userService } from '../services/api.service';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export default function Settings() {
   const { user, syncUser } = useAuth();
+  const toast = useToast();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -75,11 +77,14 @@ export default function Settings() {
       const updatedUser = res?.data?.data;
       if (updatedUser) syncUser(updatedUser);
       setProfileFeedback({ type: 'success', text: 'Profile details updated.' });
+      toast.success('Profile details updated.');
     } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to update profile details.';
       setProfileFeedback({
         type: 'error',
-        text: err?.response?.data?.message || 'Failed to update profile details.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setSavingProfile(false);
     }
@@ -124,11 +129,14 @@ export default function Settings() {
       setAvatarFile(null);
       setAvatarPreview('');
       setBrandingFeedback({ type: 'success', text: 'Avatar updated successfully.' });
+      toast.success('Avatar updated successfully.');
     } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to update avatar.';
       setBrandingFeedback({
         type: 'error',
-        text: err?.response?.data?.message || 'Failed to update avatar.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setSavingAvatar(false);
     }
@@ -147,11 +155,14 @@ export default function Settings() {
       setCoverFile(null);
       setCoverPreview('');
       setBrandingFeedback({ type: 'success', text: 'Cover image updated successfully.' });
+      toast.success('Cover image updated successfully.');
     } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to update cover image.';
       setBrandingFeedback({
         type: 'error',
-        text: err?.response?.data?.message || 'Failed to update cover image.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setSavingCover(false);
     }
@@ -180,11 +191,14 @@ export default function Settings() {
       setNewPassword('');
       setConfirmPassword('');
       setPasswordFeedback({ type: 'success', text: 'Password changed successfully.' });
+      toast.success('Password changed successfully.');
     } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to change password.';
       setPasswordFeedback({
         type: 'error',
-        text: err?.response?.data?.message || 'Failed to change password.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setSavingPassword(false);
     }
@@ -200,11 +214,14 @@ export default function Settings() {
       if (updatedUser) syncUser(updatedUser);
       setConfirmClearHistory(false);
       setHistoryFeedback({ type: 'success', text: 'Watch history cleared.' });
+      toast.success('Watch history cleared.');
     } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to clear watch history.';
       setHistoryFeedback({
         type: 'error',
-        text: err?.response?.data?.message || 'Failed to clear watch history.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setClearingHistory(false);
     }

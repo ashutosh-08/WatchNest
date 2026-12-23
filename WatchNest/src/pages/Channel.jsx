@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { playlistService, subscriptionService, userService, videoService } from '../services/api.service';
+import VideoCard from '../components/VideoCard';
+import { VideoGridSkeleton } from '../components/VideoCardSkeleton';
 
 export default function Channel() {
   const { username } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const toast = useToast();
   const [channel, setChannel] = useState(null);
   const [loadingChannel, setLoadingChannel] = useState(true);
   const [channelError, setChannelError] = useState('');
@@ -132,13 +136,17 @@ export default function Channel() {
     try {
       const res = await subscriptionService.toggleSubscription(channel._id);
       const payload = res?.data?.data;
+      const nextSubscribed =
+        typeof payload?.isSubscribed === 'boolean' ? payload.isSubscribed : !prevSubscribed;
       if (typeof payload?.isSubscribed === 'boolean') setIsSubscribed(payload.isSubscribed);
       if (typeof payload?.subscribersCount === 'number') {
         setSubscribersCount(payload.subscribersCount);
       }
+      toast.success(nextSubscribed ? 'Subscribed to channel.' : 'Unsubscribed from channel.');
     } catch {
       setIsSubscribed(prevSubscribed);
       setSubscribersCount(prevCount);
+      toast.error('Failed to update subscription.');
     } finally {
       setSubscribing(false);
     }
@@ -252,29 +260,15 @@ export default function Channel() {
 
         {activeTab === 'videos' ? (
           loadingVideos ? (
-            <div className="py-10 text-center text-white/60">Loading videos...</div>
+            <VideoGridSkeleton count={4} />
           ) : videos.length === 0 ? (
-            <div className="py-10 text-center text-white/60">No published videos yet.</div>
+            <div className="py-12 rounded-xl border border-white/10 bg-[#080A0C]/50 text-center text-white/60">
+              No published videos yet.
+            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
               {videos.map((video) => (
-                <Link
-                  key={video._id}
-                  to={`/watch/${video._id}`}
-                  className="border border-white/10 bg-white/[0.03] rounded-xl overflow-hidden hover:border-[#00F0FF]/50 transition group"
-                >
-                  <img
-                    src={video.thumbnail || '/placeholder.png'}
-                    alt={video.title}
-                    className="w-full h-44 object-cover border-b border-white/10"
-                  />
-                  <div className="p-3">
-                    <h3 className="text-white font-semibold truncate group-hover:text-[#00F0FF] transition">
-                      {video.title}
-                    </h3>
-                    <p className="text-xs text-white/55 mt-1">{video.views || 0} views</p>
-                  </div>
-                </Link>
+                <VideoCard key={video._id} video={video} showOwner={false} />
               ))}
             </div>
           )

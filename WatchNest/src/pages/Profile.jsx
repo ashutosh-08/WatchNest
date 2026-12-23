@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { videoService, likeService, playlistService } from '../services/api.service';
+import VideoCard from '../components/VideoCard';
+import { VideoGridSkeleton } from '../components/VideoCardSkeleton';
 
 const STATUS_THEME = {
   none: 'bg-white/10 text-white/75 border-white/20',
@@ -12,13 +14,17 @@ const STATUS_THEME = {
 
 export default function Profile() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [videos, setVideos] = useState([]);
   const [loadingVideos, setLoadingVideos] = useState(true);
   const [videoError, setVideoError] = useState('');
   const [retryingIds, setRetryingIds] = useState([]);
   const [togglingPublishIds, setTogglingPublishIds] = useState([]);
   const [deletingIds, setDeletingIds] = useState([]);
-  const [activeTab, setActiveTab] = useState('videos');
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = searchParams.get('tab');
+    return tab === 'liked' || tab === 'playlists' ? tab : 'videos';
+  });
   const [likedVideos, setLikedVideos] = useState([]);
   const [loadingLiked, setLoadingLiked] = useState(false);
   const [likedError, setLikedError] = useState('');
@@ -63,6 +69,12 @@ export default function Profile() {
       setLoadingVideos(false);
     }
   };
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    const nextTab = tab === 'liked' || tab === 'playlists' ? tab : 'videos';
+    setActiveTab(nextTab);
+  }, [searchParams]);
 
   useEffect(() => {
     fetchMyVideos();
@@ -327,7 +339,7 @@ export default function Profile() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab('videos')}
+              onClick={() => setSearchParams({})}
               className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
                 activeTab === 'videos'
                   ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
@@ -338,7 +350,7 @@ export default function Profile() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('liked')}
+              onClick={() => setSearchParams({ tab: 'liked' })}
               className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
                 activeTab === 'liked'
                   ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
@@ -349,7 +361,7 @@ export default function Profile() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('playlists')}
+              onClick={() => setSearchParams({ tab: 'playlists' })}
               className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
                 activeTab === 'playlists'
                   ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
@@ -529,34 +541,17 @@ export default function Profile() {
           </div>
         ) : activeTab === 'liked' ? (
           loadingLiked ? (
-            <div className="py-10 text-center text-white/60">Loading liked videos...</div>
+            <VideoGridSkeleton count={4} />
           ) : likedError ? (
             <div className="py-10 text-center text-rose-300">{likedError}</div>
           ) : likedVideos.length === 0 ? (
-            <div className="py-10 text-center text-white/60">No liked videos yet.</div>
+            <div className="py-12 rounded-xl border border-white/10 bg-[#080A0C]/50 text-center text-white/60">
+              No liked videos yet.
+            </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
               {likedVideos.map((video) => (
-                <Link
-                  key={video._id}
-                  to={`/watch/${video._id}`}
-                  className="border border-white/10 bg-white/[0.03] rounded-xl overflow-hidden hover:border-[#00F0FF]/50 transition group"
-                >
-                  <img
-                    src={video.thumbnail || '/placeholder.png'}
-                    alt={video.title}
-                    className="w-full h-40 object-cover border-b border-white/10"
-                  />
-                  <div className="p-3">
-                    <h3 className="text-white font-semibold truncate group-hover:text-[#00F0FF] transition">
-                      {video.title}
-                    </h3>
-                    <p className="text-xs text-white/65 mt-1">
-                      {video?.ownerDetails?.fullName || video?.ownerDetails?.username || 'Unknown creator'}
-                    </p>
-                    <p className="text-xs text-white/50 mt-0.5">{video.views || 0} views</p>
-                  </div>
-                </Link>
+                <VideoCard key={video._id} video={video} />
               ))}
             </div>
           )

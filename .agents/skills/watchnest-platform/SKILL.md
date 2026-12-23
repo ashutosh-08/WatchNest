@@ -17,7 +17,7 @@ Use this skill to implement features and fixes consistently across the WatchNest
 ## Routing Decision Tree
 - **Touching models, routes, env vars, or known drift?** Read [references/api-and-schema.md](references/api-and-schema.md) first.
 - **Touching video uploads or storyboards?** Follow Steps 3 and 4 (Multer cleanup + Cloudinary + `storyboard.service.js`).
-- **Touching React UI, routes, or Plyr player?** Follow Step 5 (`api.service.js`, `App.jsx`, `Watch.jsx`).
+- **Touching React UI, routes, or Plyr player?** Follow Step 5 (`api.service.js`, `App.jsx`, `Watch.jsx`) and [references/design-system.md](references/design-system.md).
 - **Ready to finish?** Run Step 6 non-blocking checks; never run blocking dev servers (`npm run dev`, `npm start`) as verification.
 
 ## Steps
