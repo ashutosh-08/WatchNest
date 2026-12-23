@@ -5,6 +5,20 @@ import {uploadOnCloudinary} from "../utils/cloudinary.js"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from 'jsonwebtoken'
 import mongoose from "mongoose";
+import fs from "fs";
+
+const cleanupTempFiles = (files) => {
+    if (!files) return;
+    Object.values(files).flat().forEach((file) => {
+        if (file?.path && fs.existsSync(file.path)) {
+            try {
+                fs.unlinkSync(file.path);
+            } catch (err) {
+                console.error("[cleanup] failed to remove temp file:", file.path, err);
+            }
+        }
+    });
+};
 
 const toHttps = (url) => {
     if (!url || typeof url !== "string") return url;
@@ -78,9 +92,11 @@ const registerUser= asyncHandler(async (req,res,)=>{
         }*/
         //so in most cases we write it through this way.
     if (!normalizedFullName || !normalizedEmail || !normalizedPassword) {
+        cleanupTempFiles(req.files);
         throw new ApiError(400,"Full name, email and password are required")
     }
     if (!normalizedUsername) {
+        cleanupTempFiles(req.files);
         throw new ApiError(400,"Unable to generate username")
     }
     //3. Validation in exisitence of user
@@ -92,6 +108,7 @@ const registerUser= asyncHandler(async (req,res,)=>{
         }
     )
     if(existedUser){
+        cleanupTempFiles(req.files);
         throw new ApiError(409,"User email or username is already exists!");
     }
         //in routes we have added a middleware, it adds additional fields in request(req)

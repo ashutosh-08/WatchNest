@@ -5,6 +5,20 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { enqueueStoryboardGeneration, isStoryboardEnabled } from "../services/storyboard.service.js";
 import mongoose from "mongoose";
+import fs from "fs";
+
+const cleanupTempFiles = (files) => {
+    if (!files) return;
+    Object.values(files).flat().forEach((file) => {
+        if (file?.path && fs.existsSync(file.path)) {
+            try {
+                fs.unlinkSync(file.path);
+            } catch (err) {
+                console.error("[cleanup] failed to remove temp file:", file.path, err);
+            }
+        }
+    });
+};
 
 const toHttps = (url) => {
     if (!url || typeof url !== "string") return url;
@@ -54,13 +68,18 @@ const getValidatedVideoId = (VideoID) => {
 };
 
 const parseVttTimeToSeconds = (value) => {
-    const parts = String(value || "").trim().split(":");
-    if (parts.length < 3) return NaN;
-    const hh = Number(parts[0] || 0);
-    const mm = Number(parts[1] || 0);
-    const ss = Number(parts[2] || 0);
-    if (![hh, mm, ss].every(Number.isFinite)) return NaN;
-    return hh * 3600 + mm * 60 + ss;
+    const text = String(value || "").trim();
+    const match = text.match(/(\d{1,}):(\d{2}):(\d{2})(?:[.,](\d{1,3}))?/);
+    if (!match) return NaN;
+
+    const hh = Number(match[1] || 0);
+    const mm = Number(match[2] || 0);
+    const ss = Number(match[3] || 0);
+    const msRaw = String(match[4] || "0").slice(0, 3).padEnd(3, "0");
+    const ms = Number(msRaw);
+
+    if (![hh, mm, ss, ms].every(Number.isFinite)) return NaN;
+    return hh * 3600 + mm * 60 + ss + ms / 1000;
 };
 
 const parseStoryboardCuesFromVtt = (vttText, vttUrl) => {
@@ -130,14 +149,20 @@ const UploadVideo = asyncHandler(async (req, res) => {
     const { title, description, isPublished } = req.body;
     
     // Validation 
-    if (!title || !description) throw new ApiError(400, "Title and description are mandatory!");
+    if (!title || !description) {
+        cleanupTempFiles(req.files);
+        throw new ApiError(400, "Title and description are mandatory!");
+    }
     
     // File upload paths
-    const VideoLocalPath = req.files?.videoFile[0]?.path;
-    const thumbnailLocalPath = req.files?.thumbnail[0]?.path;
+    const VideoLocalPath = req.files?.videoFile?.[0]?.path;
+    const thumbnailLocalPath = req.files?.thumbnail?.[0]?.path;
 
     // Validation for video
-    if (!VideoLocalPath) throw new ApiError(400, "Video file is required!");
+    if (!VideoLocalPath) {
+        cleanupTempFiles(req.files);
+        throw new ApiError(400, "Video file is required!");
+    }
     
     // Upload to cloudinary
     const VideoFile = await uploadOnCloudinary(VideoLocalPath);

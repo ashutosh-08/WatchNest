@@ -119,7 +119,7 @@ export default function Profile() {
             : {
                 ...video,
                 isPublished:
-                  typeof nextIsPublished === 'boolean' ? nextIsPublished : !Boolean(video.isPublished),
+                  typeof nextIsPublished === 'boolean' ? nextIsPublished : !video.isPublished,
               }
         )
       );

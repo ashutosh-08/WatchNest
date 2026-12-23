@@ -2,11 +2,11 @@ import mongoose from "mongoose";
 
 const playlistSchema= new mongoose.Schema({
     name:{
-        type:string,
+        type:String,
         require:true,
     },
     description:{
-        type:string,
+        type:String,
         require:true,
     },
     //videos will be a list of videos

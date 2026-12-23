@@ -15,7 +15,7 @@ const likeSchema= new mongoose.Schema({
     },
     tweet:{
         type:mongoose.Schema.Types.ObjectId,
-        ref:"User"
+        ref:"Tweet"
     }
 },{timestamps:true})
 

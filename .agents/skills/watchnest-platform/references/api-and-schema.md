@@ -1,0 +1,86 @@
+# WatchNest API, Schema & Drift Reference
+
+> Static source of truth for Mongoose models, Express routes, frontend architecture, environment variables, and known drift. Read on demand from `SKILL.md`.
+
+---
+
+## 1. Mongoose Models (`src/models/`)
+Database name: `videotube` (`src/constants.js`).
+
+| Model | File | Key Fields & Types | Refs |
+| :--- | :--- | :--- | :--- |
+| `User` | `src/models/user.model.js` | `username` (String, unique, lower), `email` (String, unique, lower), `fullName` (String), `avatar` (String), `coverImage` (String), `watchHistory` (ObjectId[]), `password` (String, bcrypt pre-save), `refreshToken` (String) | `watchHistory[]` -> `Video` |
+| `Video` | `src/models/video.model.js` | `videoFile` (String), `thumbnail` (String), `title` (String), `description` (String), `duration` (Number), `views` (Number, default 0), `isPublished` (Boolean, default true), `owner` (ObjectId), `storyboardStatus` (`none\|processing\|ready\|failed`), `storyboardSpriteUrl` (String), `storyboardVttUrl` (String), `storyboardIntervalSec` (Number, 5), `storyboardThumbWidth` (Number, 160), `storyboardThumbHeight` (Number, 90) | `owner` -> `User` |
+| `Comment` | `src/models/comment.model.js` | `content` (String), `video` (ObjectId), `owner` (ObjectId) | `video` -> `Video`, `owner` -> `User` |
+| `Subscription` | `src/models/subsciption.models.js` | `subscriber` (ObjectId), `channel` (ObjectId) | `subscriber` -> `User`, `channel` -> `User` |
+| `Like` *(unmounted)* | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId) | `Comment`, `Video`, `User`, `Tweet` |
+| `Playlist` *(unmounted)* | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
+| `Tweet` *(unmounted)* | `src/models/tweet.model.js` | `content` (String), `owner` (ObjectId) | `owner` -> `User` |
+
+---
+
+## 2. Mounted REST API Endpoints (`src/app.js`)
+
+### `/users` (`src/routes/user.routes.js` -> `src/controllers/user.controller.js`)
+- `POST /users/register` — `upload.fields([avatar, coverImage])` -> `registerUser`
+- `POST /users/login` — `LoginUser` (sets `accessToken` & `refreshToken` cookies + returns JSON tokens)
+- `POST /users/logout` — `verifyJWT` -> `logoutUser`
+- `POST /users/refresh-token` — `refreshAccessToken`
+- `POST /users/change-password` — `verifyJWT` -> `changeCurrentPassword`
+- `GET /users/get-user`, `GET /users/current-user` — `verifyJWT` -> `getCurrentUser`
+- `PATCH /users/update-account` — `verifyJWT` -> `UpdateAccountDetails`
+- `PATCH /users/update-avatar` — `verifyJWT`, `upload.single("avatar")` -> `UpdateUserAvatar`
+- `PATCH /users/update-cover-image` — `verifyJWT`, `upload.single("coverImage")` -> `UpdateUserCover`
+- `GET /users/c/:username` — `getUserChannelProfile` *(drift: needs optional auth for `isSubscribed`)*
+- `GET /users/watch-history` — `verifyJWT` -> `getUserWatchHistory`
+
+### `/videos` (`src/routes/video.routes.js` -> `src/controllers/video.controller.js`)
+- `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`)
+- `POST /videos/upload` — `verifyJWT`, `upload.fields([videoFile, thumbnail])` -> `UploadVideo`
+- `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
+- `GET /videos/:VideoID/storyboard` — `getVideoStoryboard`
+- `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
+- `GET /videos/:VideoID` — `getVideobyId`
+- `POST /videos/:VideoID/views` — `incrementVideoViews`
+- `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo`
+- `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo`
+- `PATCH /videos/:VideoID/toggle-publish` — `verifyJWT` -> `togglePublishStatus`
+
+### `/comments` (`src/routes/comment.routes.js` -> `src/controllers/comment.controller.js`)
+- `GET /comments/:videoId` — `getVideoComment`
+- `POST /comments/:videoId/add` — `verifyJWT` -> `AddComment`
+- `PATCH /comments/:commentId/update` — `verifyJWT` -> `UpdateComment`
+- `DELETE /comments/:commentId/delete` — `verifyJWT` -> `DeleteComment`
+
+### `/subscriptions` (`src/routes/subscription.routes.js` -> `src/controllers/subscription.controller.js`)
+- `PATCH /subscriptions/c/:channelId` — `verifyJWT` -> `toggleSubscription`
+- `GET /subscriptions/c/:channelId/subscribers` — `getUserChannelSubscribers`
+- `GET /subscriptions/u/:userId/subscribed` — `getSubscribedChannels`
+
+---
+
+## 3. Frontend Key Files (`WatchNest/src/`)
+
+| File | Role |
+| :--- | :--- |
+| `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
+| `services/api.service.js` | `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
+| `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
+| `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
+
+---
+
+## 4. Environment Variables (Names Only)
+- **Backend:** `PORT`, `MONGODB_URI`, `CORS_ORIGIN`, `NODE_ENV`, `ACCESS_TOKEN_SECRET`, `ACCESS_TOKEN_EXPIRY`, `REFRESH_TOKEN_SECRET`, `REFRESH_TOKEN_EXPIRY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `ENABLE_STORYBOARD`, `FFMPEG_PATH`
+- **Frontend:** `VITE_API_BASE`
+
+---
+
+## 5. Known Codebase Drift Backlog
+1. ~~**Optional Thumbnail Crash:**~~ *(Resolved)* `src/controllers/video.controller.js` (`UploadVideo`) now uses `req.files?.thumbnail?.[0]?.path` and `req.files?.videoFile?.[0]?.path`.
+2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
+3. **Cloudinary Cleanup:** `UpdateVideo` and `deleteVideo` do not remove replaced/deleted Cloudinary media assets.
+4. **Unmounted Services & Broken Models:** `likeService` and `playlistService` have no backend routes; ~~`playlist.model.js` uses lowercase `type: string`; `like.model.js` sets `tweet.ref: "User"` instead of `"Tweet"`~~ *(model typos resolved)*.
+5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings` and `Watch.jsx` links to `/channel/:username`, both of which redirect to `/`.
+6. **Auth & Visibility Gaps:** `GET /users/c/:username` checks `req.user?._id` without optional-auth middleware; `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner.
