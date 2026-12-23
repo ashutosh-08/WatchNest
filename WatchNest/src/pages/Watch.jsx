@@ -161,22 +161,8 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
     const videoEl = videoRef.current
     if (!videoEl || !src) return
 
-    if (playerRef.current) {
-      playerRef.current.destroy()
-      playerRef.current = null
-    }
-
+    let cancelled = false
     let player = null
-
-    try {
-      player = new Plyr(videoEl, {
-        controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'settings', 'fullscreen'],
-        tooltips: { controls: true, seek: true },
-      })
-    } catch (error) {
-      console.error('Plyr init failed:', error)
-      return
-    }
 
     const handlePlay = () => {
       if (hasPlayedRef.current) return
@@ -184,29 +170,61 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
       onFirstPlayRef.current?.()
     }
 
-    player.on('play', handlePlay)
     const updateOverlayHost = () => {
+      if (cancelled) return
       setOverlayHost(player?.elements?.container || playerShellRef.current || null)
     }
+
     const updateOverlayHostOnFsChange = () => {
       updateOverlayHost()
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(updateOverlayHost)
       }
     }
+
     const handleDocumentFullscreenChange = () => {
       updateOverlayHostOnFsChange()
     }
 
-    player.on('ready', updateOverlayHost)
-    player.on('enterfullscreen', updateOverlayHostOnFsChange)
-    player.on('exitfullscreen', updateOverlayHostOnFsChange)
-    document.addEventListener('fullscreenchange', handleDocumentFullscreenChange)
-    document.addEventListener('webkitfullscreenchange', handleDocumentFullscreenChange)
-    playerRef.current = player
-    updateOverlayHost()
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled || !videoRef.current) return
+
+      if (playerRef.current) {
+        playerRef.current.destroy()
+        playerRef.current = null
+      }
+
+      try {
+        player = new Plyr(videoRef.current, {
+          controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'settings', 'fullscreen'],
+          tooltips: { controls: true, seek: true },
+        })
+      } catch (error) {
+        console.error('Plyr init failed:', error)
+        return
+      }
+
+      if (cancelled) {
+        player.destroy()
+        player = null
+        return
+      }
+
+      player.on('play', handlePlay)
+      player.on('ready', updateOverlayHost)
+      player.on('enterfullscreen', updateOverlayHostOnFsChange)
+      player.on('exitfullscreen', updateOverlayHostOnFsChange)
+      document.addEventListener('fullscreenchange', handleDocumentFullscreenChange)
+      document.addEventListener('webkitfullscreenchange', handleDocumentFullscreenChange)
+      playerRef.current = player
+      updateOverlayHost()
+    })
 
     return () => {
+      cancelled = true
+      window.cancelAnimationFrame(rafId)
+      document.removeEventListener('fullscreenchange', handleDocumentFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleDocumentFullscreenChange)
       if (player) {
         player.off('play', handlePlay)
         player.off('ready', updateOverlayHost)
@@ -214,14 +232,12 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
         player.off('exitfullscreen', updateOverlayHostOnFsChange)
         player.destroy()
       }
-      document.removeEventListener('fullscreenchange', handleDocumentFullscreenChange)
-      document.removeEventListener('webkitfullscreenchange', handleDocumentFullscreenChange)
       if (playerRef.current === player || !player) {
         playerRef.current = null
       }
       setOverlayHost(null)
     }
-  }, [src, vttUrl, mediaKey])
+  }, [src, mediaKey])
 
   const applyPreviewAtRatio = useCallback((ratio, layout = {}) => {
     if (resolvedCues.length === 0) return
@@ -282,10 +298,21 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
     }
 
     if (progressEl) {
+      const isInsideProgress = (clientX, clientY, rect) =>
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+
       const handleProgressMove = (event) => {
         const hostRect = hostEl.getBoundingClientRect()
         const progressRect = progressEl.getBoundingClientRect()
-        if (hostRect.width <= 0 || hostRect.height <= 0 || progressRect.width <= 0) {
+        if (
+          hostRect.width <= 0 ||
+          hostRect.height <= 0 ||
+          progressRect.width <= 0 ||
+          !isInsideProgress(event.clientX, event.clientY, progressRect)
+        ) {
           hidePreview()
           return
         }
@@ -302,22 +329,51 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
         })
       }
 
+      const handleDocumentPointerMove = (event) => {
+        const progressRect = progressEl.getBoundingClientRect()
+        if (progressRect.width <= 0 || !isInsideProgress(event.clientX, event.clientY, progressRect)) {
+          hidePreview()
+        }
+      }
+
       progressEl.addEventListener('mousemove', handleProgressMove)
+      progressEl.addEventListener('pointermove', handleProgressMove)
       progressEl.addEventListener('mouseenter', handleProgressMove)
       progressEl.addEventListener('mouseleave', hidePreview)
+      progressEl.addEventListener('pointerleave', hidePreview)
       hostEl.addEventListener('mouseleave', hidePreview)
+      hostEl.addEventListener('pointerleave', hidePreview)
+      document.addEventListener('pointermove', handleDocumentPointerMove)
+      window.addEventListener('blur', hidePreview)
 
       return () => {
         progressEl.removeEventListener('mousemove', handleProgressMove)
+        progressEl.removeEventListener('pointermove', handleProgressMove)
         progressEl.removeEventListener('mouseenter', handleProgressMove)
         progressEl.removeEventListener('mouseleave', hidePreview)
+        progressEl.removeEventListener('pointerleave', hidePreview)
         hostEl.removeEventListener('mouseleave', hidePreview)
+        hostEl.removeEventListener('pointerleave', hidePreview)
+        document.removeEventListener('pointermove', handleDocumentPointerMove)
+        window.removeEventListener('blur', hidePreview)
       }
     }
 
     const handleHostMove = (event) => {
       const hostRect = hostEl.getBoundingClientRect()
-      if (hostRect.width <= 0 || hostRect.height <= 0) return
+      if (hostRect.width <= 0 || hostRect.height <= 0) {
+        hidePreview()
+        return
+      }
+      if (
+        event.clientX < hostRect.left ||
+        event.clientX > hostRect.right ||
+        event.clientY < hostRect.top ||
+        event.clientY > hostRect.bottom
+      ) {
+        hidePreview()
+        return
+      }
 
       const progressRect = progressEl?.getBoundingClientRect?.()
       let ratio = 0
@@ -350,17 +406,23 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
     }
 
     hostEl.addEventListener('mousemove', handleHostMove)
+    hostEl.addEventListener('pointermove', handleHostMove)
     hostEl.addEventListener('mouseenter', handleHostMove)
     hostEl.addEventListener('mouseleave', hidePreview)
+    hostEl.addEventListener('pointerleave', hidePreview)
     document.addEventListener('mousemove', handleHostMove)
     document.addEventListener('mouseleave', hidePreview)
+    window.addEventListener('blur', hidePreview)
 
     return () => {
       hostEl.removeEventListener('mousemove', handleHostMove)
+      hostEl.removeEventListener('pointermove', handleHostMove)
       hostEl.removeEventListener('mouseenter', handleHostMove)
       hostEl.removeEventListener('mouseleave', hidePreview)
+      hostEl.removeEventListener('pointerleave', hidePreview)
       document.removeEventListener('mousemove', handleHostMove)
       document.removeEventListener('mouseleave', hidePreview)
+      window.removeEventListener('blur', hidePreview)
     }
   }, [mediaKey, resolvedCues, applyPreviewAtRatio, overlayHost])
 
