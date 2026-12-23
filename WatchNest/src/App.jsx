@@ -12,6 +12,7 @@ import Register from './pages/Register'
 import Upload from './pages/Upload'
 import Search from './pages/Search'
 import Profile from './pages/Profile'
+import PlaylistDetail from './pages/PlaylistDetail'
 
 function WatchRouteWrapper() {
   const { id } = useParams()
@@ -29,6 +30,7 @@ export default function App(){
             <Route path="/" element={<Home/>} />
             <Route path="/watch/:id" element={<WatchRouteWrapper/>} />
             <Route path="/search" element={<Search/>} />
+            <Route path="/playlist/:id" element={<PlaylistDetail/>} />
             <Route path="/login" element={<Login/>} />
             <Route path="/register" element={<Register/>} />
 

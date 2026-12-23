@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { videoService, likeService } from '../services/api.service';
+import { videoService, likeService, playlistService } from '../services/api.service';
 
 const STATUS_THEME = {
   none: 'bg-white/10 text-white/75 border-white/20',
@@ -23,6 +23,19 @@ export default function Profile() {
   const [loadingLiked, setLoadingLiked] = useState(false);
   const [likedError, setLikedError] = useState('');
   const [hasLoadedLiked, setHasLoadedLiked] = useState(false);
+  const [playlists, setPlaylists] = useState([]);
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false);
+  const [playlistError, setPlaylistError] = useState('');
+  const [hasLoadedPlaylists, setHasLoadedPlaylists] = useState(false);
+  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [newPlaylistDescription, setNewPlaylistDescription] = useState('');
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+  const [editingPlaylistId, setEditingPlaylistId] = useState(null);
+  const [editPlaylistName, setEditPlaylistName] = useState('');
+  const [editPlaylistDescription, setEditPlaylistDescription] = useState('');
+  const [savingPlaylistId, setSavingPlaylistId] = useState(null);
+  const [deletingPlaylistIds, setDeletingPlaylistIds] = useState([]);
 
   const getAvatarSrc = (avatar, name = 'User') => {
     if (avatar) return avatar;
@@ -76,6 +89,103 @@ export default function Profile() {
       fetchLikedVideos();
     }
   }, [activeTab, hasLoadedLiked]);
+
+  const fetchPlaylists = async () => {
+    if (!user?._id) return;
+    try {
+      setLoadingPlaylists(true);
+      setPlaylistError('');
+      const res = await playlistService.getUserPlaylists(user._id);
+      const list = res?.data?.data;
+      setPlaylists(Array.isArray(list) ? list : []);
+      setHasLoadedPlaylists(true);
+    } catch (error) {
+      setPlaylistError(error?.response?.data?.message || 'Failed to fetch playlists');
+      setPlaylists([]);
+    } finally {
+      setLoadingPlaylists(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'playlists' && !hasLoadedPlaylists && user?._id) {
+      fetchPlaylists();
+    }
+  }, [activeTab, hasLoadedPlaylists, user?._id]);
+
+  const handleCreatePlaylist = async (e) => {
+    e.preventDefault();
+    const trimmedName = newPlaylistName.trim();
+    if (!trimmedName || creatingPlaylist) return;
+    setCreatingPlaylist(true);
+    setPlaylistError('');
+    try {
+      const res = await playlistService.createPlaylist(trimmedName, newPlaylistDescription.trim());
+      const created = res?.data?.data;
+      if (created) {
+        setPlaylists((prev) => [{ ...created, videosCount: 0, coverThumbnail: '' }, ...prev]);
+      }
+      setNewPlaylistName('');
+      setNewPlaylistDescription('');
+      setShowCreatePlaylist(false);
+    } catch (error) {
+      setPlaylistError(error?.response?.data?.message || 'Failed to create playlist');
+    } finally {
+      setCreatingPlaylist(false);
+    }
+  };
+
+  const startEditPlaylist = (playlist) => {
+    setEditingPlaylistId(playlist._id);
+    setEditPlaylistName(playlist.name || '');
+    setEditPlaylistDescription(playlist.description || '');
+  };
+
+  const handleUpdatePlaylist = async (e, playlistId) => {
+    e.preventDefault();
+    const trimmedName = editPlaylistName.trim();
+    if (!trimmedName || savingPlaylistId) return;
+    setSavingPlaylistId(playlistId);
+    setPlaylistError('');
+    try {
+      const res = await playlistService.updatePlaylist(
+        playlistId,
+        trimmedName,
+        editPlaylistDescription.trim()
+      );
+      const updated = res?.data?.data;
+      setPlaylists((prev) =>
+        prev.map((pl) =>
+          pl._id !== playlistId
+            ? pl
+            : {
+                ...pl,
+                name: updated?.name ?? trimmedName,
+                description: updated?.description ?? editPlaylistDescription.trim(),
+              }
+        )
+      );
+      setEditingPlaylistId(null);
+    } catch (error) {
+      setPlaylistError(error?.response?.data?.message || 'Failed to update playlist');
+    } finally {
+      setSavingPlaylistId(null);
+    }
+  };
+
+  const handleDeletePlaylist = async (playlistId) => {
+    if (!playlistId || deletingPlaylistIds.includes(playlistId)) return;
+    setDeletingPlaylistIds((prev) => [...prev, playlistId]);
+    setPlaylistError('');
+    try {
+      await playlistService.deletePlaylist(playlistId);
+      setPlaylists((prev) => prev.filter((pl) => pl._id !== playlistId));
+    } catch (error) {
+      setPlaylistError(error?.response?.data?.message || 'Failed to delete playlist');
+    } finally {
+      setDeletingPlaylistIds((prev) => prev.filter((id) => id !== playlistId));
+    }
+  };
 
   const totalReadyStoryboards = useMemo(
     () => videos.filter((video) => video?.storyboard?.status === 'ready').length,
@@ -237,17 +347,187 @@ export default function Profile() {
             >
               Liked Videos
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('playlists')}
+              className={`px-4 py-2 text-sm font-semibold rounded-lg border transition ${
+                activeTab === 'playlists'
+                  ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
+                  : 'bg-white/5 text-white/70 border-white/10 hover:text-white'
+              }`}
+            >
+              Playlists
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={activeTab === 'videos' ? fetchMyVideos : fetchLikedVideos}
-            className="px-3 py-2 text-sm rounded-lg border border-[#00F0FF]/50 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition"
-          >
-            Refresh List
-          </button>
+          <div className="flex items-center gap-2">
+            {activeTab === 'playlists' && (
+              <button
+                type="button"
+                onClick={() => setShowCreatePlaylist((prev) => !prev)}
+                className="px-3 py-2 text-sm font-semibold rounded-lg bg-[#39FF14] text-black hover:brightness-110 transition"
+              >
+                {showCreatePlaylist ? 'Cancel' : 'New Playlist'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={
+                activeTab === 'videos'
+                  ? fetchMyVideos
+                  : activeTab === 'liked'
+                    ? fetchLikedVideos
+                    : fetchPlaylists
+              }
+              className="px-3 py-2 text-sm rounded-lg border border-[#00F0FF]/50 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition"
+            >
+              Refresh List
+            </button>
+          </div>
         </div>
 
-        {activeTab === 'liked' ? (
+        {activeTab === 'playlists' ? (
+          <div className="space-y-5">
+            {showCreatePlaylist && (
+              <form
+                onSubmit={handleCreatePlaylist}
+                className="border border-white/10 bg-white/[0.03] rounded-xl p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={newPlaylistName}
+                    onChange={(e) => setNewPlaylistName(e.target.value)}
+                    placeholder="Playlist name"
+                    className="px-3 py-2 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#00F0FF]"
+                  />
+                  <input
+                    type="text"
+                    value={newPlaylistDescription}
+                    onChange={(e) => setNewPlaylistDescription(e.target.value)}
+                    placeholder="Description (optional)"
+                    className="px-3 py-2 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#00F0FF]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={creatingPlaylist || !newPlaylistName.trim()}
+                  className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#39FF14] text-black hover:brightness-110 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {creatingPlaylist ? 'Creating...' : 'Create Playlist'}
+                </button>
+              </form>
+            )}
+
+            {playlistError && <div className="text-sm text-rose-300">{playlistError}</div>}
+
+            {loadingPlaylists ? (
+              <div className="py-10 text-center text-white/60">Loading playlists...</div>
+            ) : playlists.length === 0 ? (
+              <div className="py-10 text-center text-white/60">No playlists created yet.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {playlists.map((playlist) => {
+                  const isEditing = editingPlaylistId === playlist._id;
+                  const isSaving = savingPlaylistId === playlist._id;
+                  const isDeleting = deletingPlaylistIds.includes(playlist._id);
+                  const videoCount = playlist.videosCount ?? (playlist.videos?.length || 0);
+                  return (
+                    <div
+                      key={playlist._id}
+                      className="border border-white/10 bg-white/[0.03] rounded-xl overflow-hidden flex flex-col"
+                    >
+                      <Link to={`/playlist/${playlist._id}`} className="block relative">
+                        {playlist.coverThumbnail ? (
+                          <img
+                            src={playlist.coverThumbnail}
+                            alt={playlist.name}
+                            className="w-full h-40 object-cover border-b border-white/10"
+                          />
+                        ) : (
+                          <div className="w-full h-40 bg-[#080A0C] border-b border-white/10 flex items-center justify-center text-xs uppercase tracking-widest text-white/40">
+                            Empty Playlist
+                          </div>
+                        )}
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 text-xs rounded bg-black/80 text-white border border-white/15">
+                          {videoCount} {videoCount === 1 ? 'video' : 'videos'}
+                        </span>
+                      </Link>
+
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        {isEditing ? (
+                          <form onSubmit={(e) => handleUpdatePlaylist(e, playlist._id)} className="space-y-2">
+                            <input
+                              type="text"
+                              value={editPlaylistName}
+                              onChange={(e) => setEditPlaylistName(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white focus:outline-none focus:border-[#00F0FF]"
+                            />
+                            <input
+                              type="text"
+                              value={editPlaylistDescription}
+                              onChange={(e) => setEditPlaylistDescription(e.target.value)}
+                              placeholder="Description"
+                              className="w-full px-2.5 py-1.5 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white focus:outline-none focus:border-[#00F0FF]"
+                            />
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="submit"
+                                disabled={isSaving || !editPlaylistName.trim()}
+                                className="px-3 py-1 text-xs font-semibold rounded-lg bg-[#39FF14] text-black disabled:opacity-50"
+                              >
+                                {isSaving ? 'Saving...' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingPlaylistId(null)}
+                                className="px-3 py-1 text-xs rounded-lg border border-white/15 text-white/75 hover:text-white"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <div>
+                              <Link
+                                to={`/playlist/${playlist._id}`}
+                                className="text-white font-semibold hover:text-[#00F0FF] transition block truncate"
+                              >
+                                {playlist.name}
+                              </Link>
+                              {playlist.description && (
+                                <p className="text-xs text-white/65 mt-1 line-clamp-2">
+                                  {playlist.description}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startEditPlaylist(playlist)}
+                                className="px-2.5 py-1 text-xs rounded-lg border border-[#00F0FF]/50 text-[#00F0FF] hover:bg-[#00F0FF]/10 transition"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePlaylist(playlist._id)}
+                                disabled={isDeleting}
+                                className="px-2.5 py-1 text-xs rounded-lg border border-rose-400/50 text-rose-300 hover:bg-rose-500/15 transition disabled:opacity-50"
+                              >
+                                {isDeleting ? 'Deleting...' : 'Delete'}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'liked' ? (
           loadingLiked ? (
             <div className="py-10 text-center text-white/60">Loading liked videos...</div>
           ) : likedError ? (

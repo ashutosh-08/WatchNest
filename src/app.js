@@ -62,6 +62,10 @@ app.use("/subscriptions", subscriptionRouter);
 import likeRouter from "./routes/like.routes.js";
 app.use("/likes", likeRouter);
 
+// Playlist routes
+import playlistRouter from "./routes/playlist.routes.js";
+app.use("/playlists", playlistRouter);
+
 // 1. http://localhost:8000/users/register or login
 //after "/users" all the users related routes will be inside user.routes. thats how urls are made
 

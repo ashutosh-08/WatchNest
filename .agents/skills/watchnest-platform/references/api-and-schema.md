@@ -14,7 +14,7 @@ Database name: `videotube` (`src/constants.js`).
 | `Comment` | `src/models/comment.model.js` | `content` (String), `video` (ObjectId), `owner` (ObjectId) | `video` -> `Video`, `owner` -> `User` |
 | `Subscription` | `src/models/subsciption.models.js` | `subscriber` (ObjectId), `channel` (ObjectId) | `subscriber` -> `User`, `channel` -> `User` |
 | `Like` | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId); partial unique indexes on `{ video, likedBy }` & `{ comment, likedBy }` | `Comment`, `Video`, `User`, `Tweet` |
-| `Playlist` *(unmounted)* | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
+| `Playlist` | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
 | `Tweet` *(unmounted)* | `src/models/tweet.model.js` | `content` (String), `owner` (ObjectId) | `owner` -> `User` |
 
 ---
@@ -62,6 +62,15 @@ Database name: `videotube` (`src/constants.js`).
 - `PATCH /likes/toggle/c/:commentId` — `verifyJWT` -> `toggleCommentLike` (`{ isLiked, likesCount }`)
 - `GET /likes/user` — `verifyJWT` -> `getLikedVideos` (most recently liked published videos)
 
+### `/playlists` (`src/routes/playlist.routes.js` -> `src/controllers/playlist.controller.js`)
+- `POST /playlists/` — `verifyJWT` -> `createPlaylist`
+- `GET /playlists/user/:userId` — `getUserPlaylists` (sorted `createdAt: -1`, includes `videosCount` & `coverThumbnail`)
+- `PATCH /playlists/add/:videoId/:playlistId` — `verifyJWT` + creator check -> `addVideoToPlaylist` (`$addToSet`)
+- `PATCH /playlists/remove/:videoId/:playlistId` — `verifyJWT` + creator check -> `removeVideoFromPlaylist` (`$pull`)
+- `GET /playlists/:playlistId` — `getPlaylistById` (populated published `videos` + `creator`)
+- `PATCH /playlists/:playlistId` — `verifyJWT` + creator check -> `updatePlaylist`
+- `DELETE /playlists/:playlistId` — `verifyJWT` + creator check -> `deletePlaylist`
+
 ---
 
 ## 3. Frontend Key Files (`WatchNest/src/`)
@@ -71,7 +80,7 @@ Database name: `videotube` (`src/constants.js`).
 | `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
 | `services/api.service.js` | `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
 | `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
-| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/login`, `/register`; Protected: `/upload`, `/profile`; Fallback: `* -> /` |
 | `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
 
 ---
@@ -86,6 +95,6 @@ Database name: `videotube` (`src/constants.js`).
 1. ~~**Optional Thumbnail Crash:**~~ *(Resolved)* `src/controllers/video.controller.js` (`UploadVideo`) now uses `req.files?.thumbnail?.[0]?.path` and `req.files?.videoFile?.[0]?.path`.
 2. ~~**Orphaned Temp Files:**~~ *(Resolved)* Early validation errors in `registerUser` and `UploadVideo` now unlink uploaded Multer files in `./Public/temp`.
 3. **Cloudinary Cleanup:** `UpdateVideo` and `deleteVideo` do not remove replaced/deleted Cloudinary media assets.
-4. **Unmounted Services & Broken Models:** `playlistService` has no backend routes; ~~`likeService` has no backend routes; `playlist.model.js` uses lowercase `type: string`; `like.model.js` sets `tweet.ref: "User"` instead of `"Tweet"`~~ *(like routes and model typos resolved)*.
+4. ~~**Unmounted Services & Broken Models:**~~ *(Resolved)* `likeService` and `playlistService` are mounted (`/likes`, `/playlists`), and `playlist.model.js` / `like.model.js` typos are resolved.
 5. **Missing Frontend Routes:** `Navbar.jsx` links to `/settings` and `Watch.jsx` links to `/channel/:username`, both of which redirect to `/`.
 6. **Auth & Visibility Gaps:** `GET /users/c/:username` checks `req.user?._id` without optional-auth middleware; `GET /videos/:VideoID` does not restrict `isPublished: false` videos to the owner.

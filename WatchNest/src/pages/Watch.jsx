@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { videoService, commentService, subscriptionService, likeService } from '../services/api.service'
+import { videoService, commentService, subscriptionService, likeService, playlistService } from '../services/api.service'
 import { useAuth } from '../context/AuthContext'
 import Plyr from 'plyr'
 
@@ -425,6 +425,14 @@ export default function Watch(){
   const [videoLikesCount, setVideoLikesCount] = useState(0)
   const [togglingVideoLike, setTogglingVideoLike] = useState(false)
   const [likingCommentIds, setLikingCommentIds] = useState([])
+  const [showPlaylistModal, setShowPlaylistModal] = useState(false)
+  const [userPlaylists, setUserPlaylists] = useState([])
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false)
+  const [playlistModalError, setPlaylistModalError] = useState('')
+  const [togglingPlaylistIds, setTogglingPlaylistIds] = useState([])
+  const [newPlaylistName, setNewPlaylistName] = useState('')
+  const [newPlaylistDesc, setNewPlaylistDesc] = useState('')
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false)
   const [storyboard, setStoryboard] = useState(null)
   const [comments, setComments] = useState([])
   const [loading,setLoading]=useState(true)
@@ -714,6 +722,87 @@ export default function Watch(){
     }
   }
 
+  const openPlaylistModal = async () => {
+    if (!isAuthenticated || !user?._id) {
+      navigate('/login')
+      return
+    }
+    setShowPlaylistModal(true)
+    setPlaylistModalError('')
+    setLoadingPlaylists(true)
+    try {
+      const res = await playlistService.getUserPlaylists(user._id)
+      const list = res?.data?.data
+      setUserPlaylists(Array.isArray(list) ? list : [])
+    } catch (err) {
+      setPlaylistModalError(err?.response?.data?.message || 'Failed to load playlists')
+      setUserPlaylists([])
+    } finally {
+      setLoadingPlaylists(false)
+    }
+  }
+
+  const handleToggleVideoInPlaylist = async (playlistId, isIncluded) => {
+    if (!id || !playlistId || togglingPlaylistIds.includes(playlistId)) return
+    setTogglingPlaylistIds((prev) => [...prev, playlistId])
+    setPlaylistModalError('')
+    try {
+      if (isIncluded) {
+        await playlistService.removeVideoFromPlaylist(playlistId, id)
+      } else {
+        await playlistService.addVideoToPlaylist(playlistId, id)
+      }
+      setUserPlaylists((prev) =>
+        prev.map((pl) => {
+          if (pl._id !== playlistId) return pl
+          const currentVideos = Array.isArray(pl.videos) ? pl.videos : []
+          const nextVideos = isIncluded
+            ? currentVideos.filter((vId) => String(vId) !== String(id))
+            : [...currentVideos, id]
+          return {
+            ...pl,
+            videos: nextVideos,
+            videosCount: nextVideos.length,
+          }
+        })
+      )
+    } catch (err) {
+      setPlaylistModalError(err?.response?.data?.message || 'Failed to update playlist')
+    } finally {
+      setTogglingPlaylistIds((prev) => prev.filter((item) => item !== playlistId))
+    }
+  }
+
+  const handleCreatePlaylistAndSave = async (e) => {
+    e.preventDefault()
+    const trimmedName = newPlaylistName.trim()
+    if (!trimmedName || creatingPlaylist || !id) return
+
+    setCreatingPlaylist(true)
+    setPlaylistModalError('')
+    try {
+      const createRes = await playlistService.createPlaylist(trimmedName, newPlaylistDesc.trim())
+      const created = createRes?.data?.data
+      if (created?._id) {
+        await playlistService.addVideoToPlaylist(created._id, id)
+        setUserPlaylists((prev) => [
+          {
+            ...created,
+            videos: [id],
+            videosCount: 1,
+          },
+          ...prev,
+        ])
+      }
+      setNewPlaylistName('')
+      setNewPlaylistDesc('')
+    } catch (err) {
+      setPlaylistModalError(err?.response?.data?.message || 'Failed to create playlist')
+    } finally {
+      setCreatingPlaylist(false)
+    }
+  }
+
   const videoOwner = resolveOwnerData(video)
   const resolvedVttUrl =
     resolveMediaUrl(storyboard?.vttUrl) ||
@@ -923,6 +1012,13 @@ export default function Watch(){
               >
                 <span>{videoLiked ? '♥' : '♡'}</span>
                 <span>{videoLikesCount}</span>
+              </button>
+              <button
+                type="button"
+                onClick={openPlaylistModal}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/15 bg-white/5 text-white/85 hover:bg-white/10 transition"
+              >
+                <span>Save</span>
               </button>
               {isAuthenticated && !isOwnVideo && (
               <motion.button
@@ -1187,6 +1283,90 @@ export default function Watch(){
           )}
         </div>
       </aside>
+      {showPlaylistModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md bg-[#1C2128] border border-white/15 rounded-2xl shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-white">Save to playlist</h3>
+              <button
+                type="button"
+                onClick={() => setShowPlaylistModal(false)}
+                className="text-white/60 hover:text-white text-sm px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+
+            {playlistModalError && (
+              <p className="text-xs text-rose-300 mb-3">{playlistModalError}</p>
+            )}
+
+            {loadingPlaylists ? (
+              <div className="py-6 text-center text-white/60 text-sm">Loading playlists...</div>
+            ) : userPlaylists.length === 0 ? (
+              <div className="py-4 text-center text-white/60 text-sm">
+                No playlists yet. Create one below.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1 mb-4">
+                {userPlaylists.map((playlist) => {
+                  const isIncluded = Array.isArray(playlist.videos)
+                    ? playlist.videos.some((vId) => String(vId) === String(id))
+                    : false
+                  const isBusy = togglingPlaylistIds.includes(playlist._id)
+                  return (
+                    <label
+                      key={playlist._id}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isIncluded}
+                          disabled={isBusy}
+                          onChange={() => handleToggleVideoInPlaylist(playlist._id, isIncluded)}
+                          className="h-4 w-4 accent-[#00F0FF] rounded"
+                        />
+                        <span className="text-sm text-white truncate">{playlist.name}</span>
+                      </div>
+                      <span className="text-xs text-white/50 shrink-0">
+                        {playlist.videosCount ?? (playlist.videos?.length || 0)} videos
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+
+            <form onSubmit={handleCreatePlaylistAndSave} className="pt-4 border-t border-white/10 space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#00F0FF]">
+                Create new playlist
+              </p>
+              <input
+                type="text"
+                value={newPlaylistName}
+                onChange={(e) => setNewPlaylistName(e.target.value)}
+                placeholder="Playlist name"
+                className="w-full px-3 py-2 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#00F0FF]"
+              />
+              <input
+                type="text"
+                value={newPlaylistDesc}
+                onChange={(e) => setNewPlaylistDesc(e.target.value)}
+                placeholder="Description (optional)"
+                className="w-full px-3 py-2 text-sm rounded-lg bg-[#080A0C] border border-white/15 text-white placeholder-white/40 focus:outline-none focus:border-[#00F0FF]"
+              />
+              <button
+                type="submit"
+                disabled={creatingPlaylist || !newPlaylistName.trim()}
+                className="w-full py-2 rounded-lg text-sm font-semibold bg-[#39FF14] text-black hover:brightness-110 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {creatingPlaylist ? 'Creating...' : 'Create & Save'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

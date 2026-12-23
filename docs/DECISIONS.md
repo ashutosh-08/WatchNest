@@ -30,3 +30,16 @@ Concise record of key architectural decisions and trade-offs across the WatchNes
   - Duplicate like documents are prevented at the database level even under concurrent requests.
   - Public video/comment pages load `likesCount` for guests and `isLiked` for signed-in users in the initial fetch.
   - UI updates feel instantaneous while remaining consistent with server state on failure.
+
+---
+
+## ADR-003: Phase 2 Playlists Architecture (Route Ordering, Ownership Enforcement, & `$addToSet` Deduplication)
+- **Status:** Accepted
+- **Context:** Playlists need full CRUD plus video add/remove operations aligned with `playlistService`, strict creator ownership enforcement, and duplicate-free video lists without Express route collisions.
+- **Decision:**
+  - **Route Ordering (`src/routes/playlist.routes.js`):** Register `/user/:userId`, `/add/:videoId/:playlistId`, and `/remove/:videoId/:playlistId` before `/:playlistId` so static segments are never captured as `:playlistId`.
+  - **Ownership & Validation (`src/controllers/playlist.controller.js`):** Centralize ObjectId validation and creator checks in `requireOwnedPlaylist(playlistId, req.user._id)`, trim `name` (rejecting empty names with `400`) and default `description` to `""`, and sort `getUserPlaylists` by `createdAt: -1`.
+  - **Idempotent Membership:** Use `$addToSet` in `addVideoToPlaylist` and `$pull` in `removeVideoFromPlaylist`, and filter out deleted or `isPublished: false` videos in read aggregations.
+- **Consequences:**
+  - Adding the same video twice is idempotent and never creates duplicate entries in `Playlist.videos`.
+  - Only the playlist creator can mutate or delete a playlist, while public playlist views remain accessible and exclude unpublished/deleted videos.
