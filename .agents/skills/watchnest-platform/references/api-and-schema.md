@@ -54,6 +54,7 @@ Database name: `videotube` (`src/constants.js`).
 - `DELETE /comments/:commentId/delete` — `verifyJWT` -> `DeleteComment`
 
 ### `/subscriptions` (`src/routes/subscription.routes.js` -> `src/controllers/subscription.controller.js`)
+- `GET /subscriptions/feed` — `verifyJWT` -> `getSubscriptionsFeed` (query: `page`, `limit`, `channelId`; returns subscribed `channels` + published `videos`)
 - `PATCH /subscriptions/c/:channelId` — `verifyJWT` -> `toggleSubscription`
 - `GET /subscriptions/c/:channelId/subscribers` — `getUserChannelSubscribers`
 - `GET /subscriptions/u/:userId/subscribed` — `getSubscribedChannels`
@@ -81,7 +82,7 @@ Database name: `videotube` (`src/constants.js`).
 | `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
 | `services/api.service.js` | `userService` (`getChannelProfile`, `updateAccountDetails`, `changePassword`, `updateAvatar`, `updateCoverImage`, `clearWatchHistory`), `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
 | `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
-| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/login`, `/register`; Protected: `/upload`, `/profile`, `/settings`; Fallback: `* -> /` |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/subscriptions`, `/login`, `/register`; Protected: `/upload`, `/profile`, `/settings`; Fallback: `* -> /` |
 | `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
 
 ---

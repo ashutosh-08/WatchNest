@@ -12,7 +12,7 @@ WatchNest is a full-stack MERN video streaming platform:
 5. **Frontend API Boundary:** Route all backend HTTP requests through `WatchNest/src/utils/api.js` and `WatchNest/src/services/api.service.js` so `withCredentials: true` and the `Authorization: Bearer` interceptor apply. Never import `axios` directly inside `pages/` or `components/`.
 6. **Secrets Safety:** Never read, log, hardcode, or commit `.env` values. Reference environment variable names only.
 7. **Reference Sync:** Whenever you add or change a Mongoose model, Express route, or environment variable, update `.agents/skills/watchnest-platform/references/api-and-schema.md` in the same task.
-8. **Decision Log (ADRs):** Whenever you make or change a non-trivial architectural decision, record a concise entry in `docs/DECISIONS.md` (context, decision, and consequences).
+8. **Decision Log (Mandatory ADR Rule):** Whenever a new feature, architectural pattern, or significant technical trade-off is implemented, ALWAYS create a new sequential ADR in `docs/adr/XXXX-<kebab-case-title>.md` (following the template in `docs/adr/README.md`) and add it to the `docs/adr/README.md` index table before completing the task.
 
 ## Commands (Non-Blocking vs. Live)
 - **Verification (non-blocking):** `node --check src/index.js`, `npm --prefix WatchNest run lint`, `npm --prefix WatchNest run build`.
