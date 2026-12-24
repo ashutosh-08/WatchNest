@@ -115,9 +115,23 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
                 placeholder="Search videos, channels..."
                 className="w-full pl-4 pr-16 py-2 border border-white/15 bg-[#12161C]/90 text-white rounded-full focus:outline-none focus:ring-2 focus:ring-[#00F0FF] text-sm placeholder:text-white/45"
               />
-              <span className="hidden sm:inline-flex items-center justify-center absolute right-9 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-white/45 border border-white/15 rounded">
-                /
-              </span>
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-9 top-1/2 -translate-y-1/2 text-white/55 hover:text-white text-xs px-1"
+                  aria-label="Clear search"
+                >
+                  ✕
+                </button>
+              ) : (
+                <span className="hidden sm:inline-flex items-center justify-center absolute right-9 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-white/45 border border-white/15 rounded">
+                  /
+                </span>
+              )}
               <button
                 type="submit"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-white/55 hover:text-[#00F0FF]"
@@ -135,9 +149,12 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
               <>
                 <Link
                   to="/upload"
-                  className="bg-[#39FF14] text-black px-4 py-2 rounded-lg text-sm font-semibold hover:brightness-110 transition hidden sm:block"
+                  className="hidden sm:inline-flex items-center gap-2 bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-white px-3.5 py-2 rounded-full text-sm font-medium transition"
                 >
-                  Upload
+                  <svg className="w-4 h-4 text-[#39FF14]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                  </svg>
+                  <span>Upload</span>
                 </Link>
 
                 <div ref={userMenuRef} className="relative">

@@ -15,6 +15,8 @@ const normalizeLikedVideo = (video) => ({
     ...video,
     videoFile: toHttps(video.videoFile),
     thumbnail: toHttps(video.thumbnail),
+    storyboardSpriteUrl: toHttps(video.storyboardSpriteUrl),
+    storyboardVttUrl: toHttps(video.storyboardVttUrl),
     ownerDetails: video.ownerDetails
         ? {
               ...video.ownerDetails,
@@ -134,6 +136,9 @@ const getLikedVideos = asyncHandler(async (req, res) => {
                 duration: "$videoDoc.duration",
                 views: "$videoDoc.views",
                 isPublished: "$videoDoc.isPublished",
+                storyboardStatus: "$videoDoc.storyboardStatus",
+                storyboardSpriteUrl: "$videoDoc.storyboardSpriteUrl",
+                storyboardVttUrl: "$videoDoc.storyboardVttUrl",
                 createdAt: "$videoDoc.createdAt",
                 likedAt: "$createdAt",
                 ownerDetails: {

@@ -1,5 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { getOptimizedThumbnail } from '../utils/media';
+import HoverVideoPreview from './HoverVideoPreview';
 
 const formatViews = (views = 0) => {
   if (views >= 1000000) return `${(views / 1000000).toFixed(1)}M views`;
@@ -14,16 +16,10 @@ const formatRelativeDate = (date) => {
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   if (hours < 1) return 'just now';
   if (hours < 24) return `${hours}h ago`;
-  if (days < 30) return `${days}d ago`;
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
   if (days < 365) return `${Math.floor(days / 30)}mo ago`;
   return `${Math.floor(days / 365)}y ago`;
-};
-
-const formatDuration = (duration = 0) => {
-  const safe = Math.max(0, Math.floor(Number(duration) || 0));
-  const mins = Math.floor(safe / 60);
-  const secs = String(safe % 60).padStart(2, '0');
-  return `${mins}:${secs}`;
 };
 
 const getAvatarSrc = (avatar, name = 'User') => {
@@ -58,22 +54,19 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
 
   return (
     <article className="wn-hover-glow rounded-2xl border border-white/10 bg-[#12161C] overflow-hidden flex flex-col">
-      <Link to={`/watch/${video._id}`} className="group relative block aspect-video bg-black overflow-hidden">
-        <img
-          src={video.thumbnail || '/placeholder.png'}
+      <Link to={`/watch/${video._id}`} className="group block">
+        <HoverVideoPreview
+          thumbnailUrl={getOptimizedThumbnail(video.thumbnail)}
+          videoUrl={video.videoFile}
           alt={video.title}
-          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition duration-300"
-        />
-        {Number(video.duration) > 0 && (
-          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-[11px] font-mono font-medium rounded bg-black/80 text-white border border-white/10">
-            {formatDuration(video.duration)}
-          </span>
-        )}
-        {video.isPublished === false && (
-          <span className="absolute top-2 left-2 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-300/40 backdrop-blur-sm">
-            Unpublished
-          </span>
-        )}
+          duration={video.duration}
+        >
+          {video.isPublished === false && (
+            <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-300/40 backdrop-blur-sm">
+              Unpublished
+            </span>
+          )}
+        </HoverVideoPreview>
       </Link>
 
       <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
@@ -112,7 +105,7 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
               ) : (
                 <p className="text-xs text-white/60 truncate mt-1">{ownerName}</p>
               ))}
-            <p className="text-xs text-white/55 truncate mt-0.5">
+            <p className="text-xs text-white/55 truncate mt-0.5 tabular-nums">
               {formatViews(video.views || 0)}
               {dateLabel ? ` • ${dateLabel}` : ''}
             </p>

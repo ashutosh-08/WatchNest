@@ -82,3 +82,20 @@ Concise record of key architectural decisions and trade-offs across the WatchNes
 - **Consequences:**
   - Each settings action is isolated, predictable, and immediately reflected across the app shell.
   - `Navbar.jsx`'s `/settings` link now resolves to a protected settings page and all known codebase drift items in `api-and-schema.md` are resolved.
+
+---
+
+## ADR-007: Muted Video Hover Previews (`HoverVideoPreview`)
+- **Status:** Accepted (December 2026)
+- **Context:** Video cards across `Home`, `Search`, `Channel`, `Profile`, and `Watch` (`Up Next`) needed smooth, YouTube-style hover previews without bloating initial page load, interfering with active playback, or breaking card click navigation.
+- **Alternatives Considered & Why Rejected:**
+  - *VTT Sprite-Sheet Hover Cycling:* Reusing FFmpeg storyboards produced low-FPS jumping frames, visual tearing across sprite boundaries, and did not match real video motion. FFmpeg VTT storyboards remain strictly dedicated to in-player timeline scrubbing inside `StoryboardVideoPlayer`.
+  - *Full-Resolution Video Preload on Cards:* Caused excessive bandwidth usage and contention with active playback on `/watch/:id`.
+- **Decision:**
+  - Built a reusable `WatchNest/src/components/HoverVideoPreview.jsx` component wired into both `VideoCard.jsx` and `Watch.jsx` (`Up Next`), backed by `videoFile: 1` projections in `src/controllers/video.controller.js` (`getAllVideos`, `getUserVideos`) and `src/controllers/like.controller.js` (`getLikedVideos`).
+  - Added `getHoverPreviewVideoUrl()` in `WatchNest/src/utils/media.js` to inject Cloudinary delivery transforms (`w_480,c_limit,q_auto:eco,f_auto,ac_none/`) for lightweight, audio-stripped previews, with automatic fallback to the raw `videoFile` URL on `onError`.
+  - Enforced performance and UX guardrails: desktop mouse-only activation (`pointerType === 'mouse'`), `prefers-reduced-motion` respect, `250ms` hover-intent delay before mounting `<video preload="none" />`, explicit `videoEl.muted = true` autoplay handling, opacity-only crossfade on `onPlaying`, `pointer-events-none` on preview layers to preserve instant navigation, a GPU-composited `#39FF14` `scaleX` bottom progress bar, and immediate pause/unmount cleanup on pointer leave or click.
+  - Removed the obsolete `WatchNest/src/utils/storyboard.js` card-hover utility while leaving `StoryboardVideoPlayer` untouched.
+- **Consequences & Trade-offs:**
+  - Smooth, native-FPS hover previews with minimal bandwidth overhead and zero interference with `StoryboardVideoPlayer` or `/watch/:id` navigation.
+  - Slight initial transform latency may occur on the first-ever Cloudinary hover for an uncached video before CDN edge caching kicks in.

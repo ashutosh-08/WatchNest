@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'motion/react'
+import { AnimatedEmoji, AnimatedEmojiText, CURATED_EMOJIS } from '../components/AnimatedEmoji'
+import HoverVideoPreview from '../components/HoverVideoPreview'
 import { videoService, commentService, subscriptionService, likeService, playlistService } from '../services/api.service'
+import { getOptimizedThumbnail } from '../utils/media'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import Plyr from 'plyr'
@@ -504,6 +507,9 @@ export default function Watch(){
   const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const [composerFocused, setComposerFocused] = useState(false)
   const [likeBurstKey, setLikeBurstKey] = useState(0)
+  const [likeDirection, setLikeDirection] = useState(1)
+  const [subscribeBurstKey, setSubscribeBurstKey] = useState(0)
+  const [emojiBurst, setEmojiBurst] = useState(null)
   const [shareCopied, setShareCopied] = useState(false)
   const [justSavedPlaylist, setJustSavedPlaylist] = useState(false)
   const [ambientEnabled, setAmbientEnabled] = useState(() => {
@@ -742,6 +748,7 @@ export default function Watch(){
 
   const handleAddEmoji = (emoji) => {
     setCommentText((prev) => `${prev}${emoji}`)
+    setEmojiBurst({ id: Date.now(), emoji })
     setShowEmojiPicker(false)
   }
 
@@ -756,6 +763,7 @@ export default function Watch(){
     const prevCount = videoLikesCount
     const nextOptimistic = !prevLiked
     setTogglingVideoLike(true)
+    setLikeDirection(nextOptimistic ? 1 : -1)
     setVideoLiked(nextOptimistic)
     setVideoLikesCount(Math.max(0, prevCount + (prevLiked ? -1 : 1)))
     if (nextOptimistic) {
@@ -1021,6 +1029,9 @@ export default function Watch(){
       if (typeof payload.subscribersCount === 'number') {
         setOwnerSubscribersCount(payload.subscribersCount)
       }
+      if (!wasSubscribed && nextSubscribed) {
+        setSubscribeBurstKey((k) => k + 1)
+      }
 
       if (!wasSubscribed && nextSubscribed && hasActiveBounty) {
         triggerBountyPulse()
@@ -1041,9 +1052,28 @@ export default function Watch(){
     const days = Math.floor(diff / (1000 * 60 * 60 * 24))
     if (hours < 1) return 'just now'
     if (hours < 24) return `${hours}h ago`
-    if (days < 30) return `${days}d ago`
+    if (days < 7) return `${days}d ago`
+    if (days < 30) return `${Math.floor(days / 7)}w ago`
     if (days < 365) return `${Math.floor(days / 30)}mo ago`
     return `${Math.floor(days / 365)}y ago`
+  }
+
+  const renderDescriptionWithHashtags = (text) => {
+    if (!text) return 'No description provided.'
+    return text.split(/(#[a-zA-Z0-9_]+)/g).map((part, index) => {
+      if (/^#[a-zA-Z0-9_]+$/.test(part)) {
+        return (
+          <Link
+            key={`${part}-${index}`}
+            to={`/?search=${encodeURIComponent(part.slice(1))}`}
+            className="text-[#00F0FF] hover:underline"
+          >
+            {part}
+          </Link>
+        )
+      }
+      return <React.Fragment key={index}>{part}</React.Fragment>
+    })
   }
 
   const formatDuration = (duration = 0) => {
@@ -1313,69 +1343,199 @@ export default function Watch(){
                   {ownerSubscribers} {ownerSubscribers === 1 ? 'subscriber' : 'subscribers'}
                 </p>
               </div>
+              {isAuthenticated && isOwnVideo && (
+                <Link
+                  to="/profile"
+                  className="ml-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 transition"
+                >
+                  Edit Video
+                </Link>
+              )}
               {isAuthenticated && !isOwnVideo && (
                 <motion.button
+                  layout
                   ref={subscribeButtonRef}
                   onClick={handleToggleSubscription}
                   disabled={subscribing}
-                  whileTap={{ scale: 0.95 }}
-                  className={`relative overflow-hidden ml-2 px-5 py-2 rounded-full text-sm font-semibold transition disabled:opacity-50 ${
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                  className={`relative overflow-hidden ml-2 inline-flex items-center gap-2 px-5 py-2 rounded-full text-sm font-semibold border transition-colors disabled:opacity-50 ${
                     isSubscribed
-                      ? 'bg-[#39FF14]/15 text-[#39FF14] border border-[#39FF14]/60 shadow-[0_0_20px_rgba(57,255,20,0.24)]'
-                      : hasActiveBounty
-                        ? 'bg-transparent text-[#00F0FF] border border-[#00F0FF]/70 hover:bg-[#00F0FF]/10'
-                        : 'bg-[#39FF14] text-black hover:brightness-110'
+                      ? 'bg-white/[0.08] text-white border-[#39FF14]/35 hover:bg-white/[0.13]'
+                      : 'bg-white text-[#080A0C] border-white hover:bg-white/90'
                   }`}
                 >
-                  <motion.span
-                    initial={false}
-                    animate={{ y: isSubscribed ? -44 : 0 }}
-                    className="block"
-                  >
-                    {subscribing ? 'Please wait...' : 'Subscribe'}
-                  </motion.span>
-                  <motion.span
-                    initial={{ y: 44 }}
-                    animate={{ y: isSubscribed ? -23 : 44 }}
-                    className="absolute left-0 right-0 text-center text-white"
-                  >
-                    Supporter
-                  </motion.span>
-                  {isSubscribed && (
-                    <motion.div
-                      layoutId="supporter-glow"
-                      className="absolute inset-0 bg-[#39FF14]"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 0.18 }}
-                      transition={{ duration: 0.28 }}
-                    />
-                  )}
+                  <AnimatePresence initial={false}>
+                    {subscribeBurstKey > 0 && isSubscribed && (
+                      <motion.span
+                        key={`sweep-${subscribeBurstKey}`}
+                        aria-hidden="true"
+                        initial={{ x: '-120%', opacity: 1 }}
+                        animate={{ x: '120%', opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
+                        className="pointer-events-none absolute inset-0"
+                        style={{
+                          background:
+                            'linear-gradient(110deg, transparent 20%, rgba(57,255,20,0.35) 45%, rgba(0,240,255,0.45) 55%, transparent 80%)',
+                        }}
+                      />
+                    )}
+                  </AnimatePresence>
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {isSubscribed && (
+                      <motion.svg
+                        key={`bell-${subscribeBurstKey}`}
+                        initial={{ opacity: 0, scale: 0.85 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.85 }}
+                        transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                        className="w-4 h-4 relative z-10 shrink-0 text-[#39FF14]"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <motion.g
+                          style={{ transformOrigin: '50% 10%' }}
+                          animate={
+                            subscribeBurstKey > 0
+                              ? { rotate: [0, -20, 18, -12, 8, 0] }
+                              : { rotate: 0 }
+                          }
+                          transition={{ duration: 0.52, ease: [0.23, 1, 0.32, 1] }}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                          />
+                        </motion.g>
+                        {subscribeBurstKey > 0 && (
+                          <>
+                            <motion.path
+                              strokeLinecap="round"
+                              strokeWidth={1.8}
+                              stroke="#00F0FF"
+                              d="M4.2 8.2a5.5 5.5 0 00-1.1 3.3"
+                              initial={{ pathLength: 0, opacity: 0 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0, 1, 0] }}
+                              transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
+                            />
+                            <motion.path
+                              strokeLinecap="round"
+                              strokeWidth={1.8}
+                              stroke="#00F0FF"
+                              d="M19.8 8.2a5.5 5.5 0 011.1 3.3"
+                              initial={{ pathLength: 0, opacity: 0 }}
+                              animate={{ pathLength: [0, 1, 1], opacity: [0, 1, 0] }}
+                              transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
+                            />
+                          </>
+                        )}
+                      </motion.svg>
+                    )}
+                  </AnimatePresence>
+                  <span className="relative z-10 inline-flex h-5 items-center overflow-hidden">
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      <motion.span
+                        key={isSubscribed ? 'subscribed' : 'subscribe'}
+                        initial={{ y: isSubscribed ? 12 : -12, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: isSubscribed ? -12 : 12, opacity: 0 }}
+                        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                        className="inline-block"
+                      >
+                        {subscribing ? 'Please wait...' : isSubscribed ? 'Subscribed' : 'Subscribe'}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
                 </motion.button>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
+              <motion.button
                 type="button"
                 onClick={handleToggleVideoLike}
                 disabled={togglingVideoLike}
                 aria-pressed={videoLiked}
-                className={`relative inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                whileTap={{ scale: 0.93 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                className={`relative overflow-visible inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   videoLiked
                     ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/60 shadow-[0_0_16px_rgba(0,240,255,0.2)]'
                     : 'bg-white/[0.06] text-white/90 border-white/10 hover:bg-white/[0.11] hover:border-[#00F0FF]/45'
                 }`}
               >
-                <span className="relative inline-flex items-center justify-center">
+                <AnimatePresence initial={false}>
                   {likeBurstKey > 0 && videoLiked && (
-                    <span
-                      key={likeBurstKey}
+                    <motion.span
+                      key={`flash-${likeBurstKey}`}
                       aria-hidden="true"
-                      className="wn-like-burst pointer-events-none absolute inset-0 rounded-full border-2 border-[#39FF14]"
+                      initial={{ opacity: 0.35 }}
+                      animate={{ opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }}
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[#39FF14]/30"
                     />
                   )}
-                  <svg
-                    key={videoLiked ? `liked-${likeBurstKey}` : 'unliked'}
-                    className={`w-4 h-4 ${videoLiked ? 'wn-like-pop' : ''}`}
+                </AnimatePresence>
+                <span className="relative inline-flex items-center justify-center">
+                  <AnimatePresence initial={false}>
+                    {likeBurstKey > 0 && videoLiked && (
+                      <motion.svg
+                        key={`burst-${likeBurstKey}`}
+                        aria-hidden="true"
+                        viewBox="0 0 48 48"
+                        className="pointer-events-none absolute w-11 h-11 overflow-visible"
+                      >
+                        <motion.circle
+                          cx="24"
+                          cy="24"
+                          r="12"
+                          fill="none"
+                          stroke="#00F0FF"
+                          strokeWidth="1.8"
+                          style={{ transformOrigin: '24px 24px' }}
+                          initial={{ scale: 0.35, opacity: 0.85 }}
+                          animate={{ scale: 1.9, opacity: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.42, ease: [0.23, 1, 0.32, 1] }}
+                        />
+                        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg, idx) => {
+                          const rad = (deg * Math.PI) / 180
+                          const x1 = 24 + Math.cos(rad) * 10
+                          const y1 = 24 + Math.sin(rad) * 10
+                          const x2 = 24 + Math.cos(rad) * 20
+                          const y2 = 24 + Math.sin(rad) * 20
+                          return (
+                            <motion.line
+                              key={deg}
+                              x1={x1}
+                              y1={y1}
+                              x2={x2}
+                              y2={y2}
+                              stroke={idx % 2 === 0 ? '#39FF14' : '#00F0FF'}
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              initial={{ pathLength: 0, opacity: 1 }}
+                              animate={{ pathLength: [0, 1, 0], opacity: [1, 1, 0] }}
+                              transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                            />
+                          )
+                        })}
+                      </motion.svg>
+                    )}
+                  </AnimatePresence>
+                  <motion.svg
+                    style={{ transformOrigin: '20% 80%' }}
+                    animate={
+                      likeBurstKey > 0 && videoLiked
+                        ? { rotate: [0, -24, 8, 0], scale: [1, 0.82, 1.24, 1] }
+                        : { rotate: 0, scale: 1 }
+                    }
+                    transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                    className="w-4 h-4 relative z-10"
                     fill={videoLiked ? 'currentColor' : 'none'}
                     stroke="currentColor"
                     viewBox="0 0 24 24"
@@ -1386,44 +1546,105 @@ export default function Watch(){
                       strokeWidth={1.9}
                       d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"
                     />
-                  </svg>
+                  </motion.svg>
                 </span>
-                <span className="tabular-nums">{videoLikesCount}</span>
-              </button>
+                <span className="relative inline-flex overflow-hidden h-5 items-center tabular-nums">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.span
+                      key={videoLikesCount}
+                      initial={{ y: likeDirection > 0 ? 12 : -12, opacity: 0 }}
+                      animate={{ y: 0, opacity: 1 }}
+                      exit={{ y: likeDirection > 0 ? -12 : 12, opacity: 0 }}
+                      transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                      className="inline-block"
+                    >
+                      {videoLikesCount}
+                    </motion.span>
+                  </AnimatePresence>
+                </span>
+              </motion.button>
 
-              <button
+              <motion.button
                 type="button"
                 onClick={openPlaylistModal}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 active:scale-95 transition"
+                whileTap={{ scale: 0.94 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 transition-colors"
               >
-                {justSavedPlaylist ? (
-                  <svg className="w-4 h-4 text-[#00FF94] wn-like-pop" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-                  </svg>
-                )}
+                <AnimatePresence mode="wait" initial={false}>
+                  {justSavedPlaylist ? (
+                    <motion.svg
+                      key="saved-icon"
+                      initial={{ scale: 0.75, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.75, opacity: 0 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                      className="w-4 h-4 text-[#00FF94]"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
+                    </motion.svg>
+                  ) : (
+                    <motion.svg
+                      key="save-icon"
+                      initial={{ scale: 0.85, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.85, opacity: 0 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                      className="w-4 h-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                    </motion.svg>
+                  )}
+                </AnimatePresence>
                 <span>{justSavedPlaylist ? 'Saved' : 'Save'}</span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
                 type="button"
                 onClick={handleShareVideo}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 active:scale-95 transition"
+                whileTap={{ scale: 0.94 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 transition-colors"
               >
-                {shareCopied ? (
-                  <svg className="w-4 h-4 text-[#00FF94] wn-like-pop" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M15 8l5-5m0 0l-5-5m5 5H9a6 6 0 00-6 6v4" />
-                  </svg>
-                )}
+                <AnimatePresence mode="wait" initial={false}>
+                  {shareCopied ? (
+                    <motion.svg
+                      key="copied-icon"
+                      initial={{ scale: 0.75, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.75, opacity: 0 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                      className="w-4 h-4 text-[#00FF94]"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
+                    </motion.svg>
+                  ) : (
+                    <motion.svg
+                      key="share-icon"
+                      initial={{ scale: 0.85, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ scale: 0.85, opacity: 0 }}
+                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                      className="w-4 h-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M15 8l5-5m0 0l-5-5m5 5H9a6 6 0 00-6 6v4" />
+                    </motion.svg>
+                  )}
+                </AnimatePresence>
                 <span>{shareCopied ? 'Copied' : 'Share'}</span>
-              </button>
+              </motion.button>
 
               <button
                 type="button"
@@ -1521,7 +1742,7 @@ export default function Watch(){
                     !descriptionExpanded && isLongDescription ? 'line-clamp-3' : ''
                   }`}
                 >
-                  {rawDescription || 'No description provided.'}
+                  {renderDescriptionWithHashtags(rawDescription)}
                 </p>
                 {isLongDescription && (
                   <button
@@ -1564,29 +1785,57 @@ export default function Watch(){
                   {(composerFocused || commentText.trim().length > 0 || showEmojiPicker) && (
                     <div className="flex items-center justify-between gap-2 mt-2.5">
                       <div className="relative">
+                        <AnimatePresence>
+                          {emojiBurst && (
+                            <motion.div
+                              key={emojiBurst.id}
+                              aria-hidden="true"
+                              initial={{ y: -6, scale: 0.9, opacity: 1 }}
+                              animate={{ y: -42, scale: 1.25, opacity: 0 }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.65, ease: [0.23, 1, 0.32, 1] }}
+                              onAnimationComplete={() => setEmojiBurst(null)}
+                              className="pointer-events-none absolute -top-3 left-6 z-30"
+                            >
+                              <AnimatedEmoji emoji={emojiBurst.emoji} size={26} />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                         <button
                           type="button"
                           onClick={() => setShowEmojiPicker((prev) => !prev)}
-                          className="px-3 py-1.5 text-xs font-medium text-white/85 border border-white/15 bg-white/5 rounded-lg hover:bg-white/10 transition"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white/85 border border-white/15 bg-white/5 rounded-lg hover:bg-white/10 transition"
                         >
-                          😀 Emoji
+                          <AnimatedEmoji emoji="😀" size={16} />
+                          <span>Emoji</span>
                         </button>
-                        {showEmojiPicker && (
-                          <div className="absolute z-20 mt-2 p-2 w-52 rounded-xl border border-white/15 bg-[#1C2128] shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
-                            <div className="grid grid-cols-6 gap-1">
-                              {COMMENT_EMOJIS.map((emoji) => (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => handleAddEmoji(emoji)}
-                                  className="h-8 w-8 rounded hover:bg-white/10 transition"
-                                >
-                                  {emoji}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <AnimatePresence>
+                          {showEmojiPicker && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                              transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                              className="origin-top-left absolute z-20 mt-2 p-2 w-60 rounded-xl border border-white/15 bg-[#1C2128] shadow-[0_12px_30px_rgba(0,0,0,0.45)]"
+                            >
+                              <div className="grid grid-cols-7 gap-1">
+                                {CURATED_EMOJIS.map((emoji) => (
+                                  <motion.button
+                                    key={emoji}
+                                    type="button"
+                                    whileHover={{ scale: 1.22 }}
+                                    whileTap={{ scale: 0.92 }}
+                                    transition={{ type: 'spring', stiffness: 500, damping: 22 }}
+                                    onClick={() => handleAddEmoji(emoji)}
+                                    className="h-8 w-8 flex items-center justify-center rounded-lg hover:bg-white/10"
+                                  >
+                                    <AnimatedEmoji emoji={emoji} size={22} />
+                                  </motion.button>
+                                ))}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                       <div className="flex gap-2">
                         <button
@@ -1636,25 +1885,39 @@ export default function Watch(){
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-white">{commentOwnerName}</span>
-                    <span className="text-xs text-white/55">
-                      {new Date(comment.createdAt).toLocaleDateString()}
+                    <span
+                      title={new Date(comment.createdAt).toLocaleString()}
+                      className="text-xs text-white/55"
+                    >
+                      {formatRelativeDate(comment.createdAt)}
                     </span>
                   </div>
-                  <p className="text-white/85 mt-1">{comment.content}</p>
+                  <p className="text-white/85 mt-1">
+                    <AnimatedEmojiText text={comment.content} size={18} />
+                  </p>
                   <div className="mt-2">
-                    <button
+                    <motion.button
                       type="button"
                       onClick={() => handleToggleCommentLike(comment._id)}
                       disabled={likingCommentIds.includes(comment._id)}
                       aria-pressed={Boolean(comment.isLiked)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border active:scale-95 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                      whileTap={{ scale: 0.92 }}
+                      transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                         comment.isLiked
                           ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/50'
                           : 'bg-white/[0.05] text-white/70 border-white/10 hover:text-white hover:bg-white/[0.1]'
                       }`}
                     >
-                      <svg
-                        className={`w-3.5 h-3.5 ${comment.isLiked ? 'wn-like-pop' : ''}`}
+                      <motion.svg
+                        style={{ transformOrigin: '20% 80%' }}
+                        animate={
+                          comment.isLiked
+                            ? { rotate: [0, -24, 8, 0], scale: [1, 0.82, 1.24, 1] }
+                            : { rotate: 0, scale: 1 }
+                        }
+                        transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
+                        className="w-3.5 h-3.5"
                         fill={comment.isLiked ? 'currentColor' : 'none'}
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -1665,9 +1928,9 @@ export default function Watch(){
                           strokeWidth={1.9}
                           d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"
                         />
-                      </svg>
+                      </motion.svg>
                       <span className="tabular-nums">{Number(comment.likesCount) || 0}</span>
-                    </button>
+                    </motion.button>
                   </div>
                 </div>
                     </>
@@ -1720,17 +1983,15 @@ export default function Watch(){
                     className="block group rounded-xl p-2 hover:bg-white/[0.05] transition"
                   >
                     <div className="flex gap-3">
-                      <div className="relative w-40 shrink-0 aspect-video rounded-lg overflow-hidden bg-black">
-                        <img
-                          src={recommendedVideo.thumbnail || '/placeholder.png'}
+                      <div className="w-40 shrink-0 rounded-lg overflow-hidden bg-black">
+                        <HoverVideoPreview
+                          thumbnailUrl={getOptimizedThumbnail(recommendedVideo.thumbnail)}
+                          videoUrl={recommendedVideo.videoFile}
                           alt={recommendedVideo.title}
-                          className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-300"
+                          duration={recommendedVideo.duration}
+                          badgeClassName="bottom-1.5 right-1.5 text-[10px]"
+                          imgClassName="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         />
-                        {Number(recommendedVideo.duration) > 0 && (
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-mono rounded bg-black/80 text-white border border-white/10">
-                            {formatDuration(recommendedVideo.duration)}
-                          </span>
-                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <h4 className="font-medium text-sm text-white line-clamp-2 group-hover:text-[#00F0FF] transition">

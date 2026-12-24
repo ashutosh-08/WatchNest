@@ -12,11 +12,40 @@
   --wn-success: #00ff94;
   --wn-alert: #ff3e3e;
   --brand: #39ff14;
+  --plyr-color-main: #00f0ff;
+  --plyr-range-track-height: 4px;
+  --plyr-tooltip-background: rgba(18, 22, 28, 0.95);
+  --plyr-tooltip-color: #ffffff;
 }
 
 body {
   background-color: var(--wn-bg-primary);
   font-family: "Inter", sans-serif;
+}
+
+html,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) #080A0C;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080A0C;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+  border: 2px solid #080A0C;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 /* small helpers */

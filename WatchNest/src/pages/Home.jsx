@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { videoService } from '../services/api.service';
+import { getOptimizedThumbnail } from '../utils/media';
 import VideoCard from '../components/VideoCard';
 import { VideoGridSkeleton } from '../components/VideoCardSkeleton';
 
@@ -55,6 +56,8 @@ const resolveHeroOwner = (video) => {
 
 export default function Home() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const searchTerm = searchParams.get('search') || '';
   const { isAuthenticated } = useAuth();
   const toast = useToast();
   const [videos, setVideos] = useState([]);
@@ -82,14 +85,14 @@ export default function Home() {
   }, [page]);
 
   const filteredVideos = useMemo(() => {
-    if (activeFilter === 'All') return videos;
-    const term = activeFilter.toLowerCase();
+    const term = (searchTerm || (activeFilter !== 'All' ? activeFilter : '')).toLowerCase();
+    if (!term) return videos;
     return videos.filter((video) => {
       const title = (video?.title || '').toLowerCase();
       const description = (video?.description || '').toLowerCase();
       return title.includes(term) || description.includes(term);
     });
-  }, [videos, activeFilter]);
+  }, [videos, activeFilter, searchTerm]);
 
   const heroVideo = filteredVideos[0];
   const feedVideos = heroVideo ? filteredVideos.slice(1) : filteredVideos;
@@ -129,7 +132,7 @@ export default function Home() {
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-25 blur-2xl scale-110"
                 style={{
-                  backgroundImage: `url(${heroVideo.thumbnail})`,
+                  backgroundImage: `url(${getOptimizedThumbnail(heroVideo.thumbnail)})`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                 }}
@@ -203,7 +206,7 @@ export default function Home() {
               <Link to={`/watch/${heroVideo._id}`} className="group block shrink-0 lg:w-[340px]">
                 <div className="rounded-xl overflow-hidden border border-white/15 aspect-video bg-black shadow-[0_14px_34px_rgba(0,0,0,0.5)]">
                   <img
-                    src={heroVideo.thumbnail || '/placeholder.png'}
+                    src={getOptimizedThumbnail(heroVideo.thumbnail) || '/placeholder.png'}
                     alt={heroVideo.title}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition duration-500"
                   />
