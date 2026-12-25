@@ -3,8 +3,10 @@ import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-do
 import { MotionConfig } from 'motion/react';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { MiniplayerProvider } from './context/MiniplayerContext';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
+import Miniplayer from './components/Miniplayer';
 import ProtectedRoute from './components/ProtectedRoute';
 
 import Home from './pages/Home';
@@ -98,6 +100,7 @@ function AppShell() {
           </Routes>
         </main>
       </div>
+      <Miniplayer />
     </div>
   );
 }
@@ -107,7 +110,9 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AuthProvider>
         <ToastProvider>
-          <AppShell />
+          <MiniplayerProvider>
+            <AppShell />
+          </MiniplayerProvider>
         </ToastProvider>
       </AuthProvider>
     </MotionConfig>

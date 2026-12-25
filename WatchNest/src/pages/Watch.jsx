@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AnimatedEmoji, AnimatedEmojiText, CURATED_EMOJIS } from '../components/AnimatedEmoji'
 import HoverVideoPreview from '../components/HoverVideoPreview'
 import MostReplayedHeatmap from '../components/MostReplayedHeatmap'
+import PlayerControlsPortal from '../components/PlayerControlsPortal'
 import TimelineOverlay from '../components/TimelineOverlay'
 import TimelineInteractionBar from '../components/TimelineInteractionBar'
 import TimestampText from '../components/TimestampText'
@@ -29,6 +30,7 @@ import {
 } from '../utils/watchProgress'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { useMiniplayer } from '../context/MiniplayerContext'
 import Plyr from 'plyr'
 
 const COMMENT_EMOJIS = ['😀', '😂', '😍', '🔥', '👏', '👍', '❤️', '🎉', '😎', '🤩', '🙌', '💯']
@@ -223,6 +225,8 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
         player = new Plyr(videoRef.current, {
           controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'settings', 'fullscreen'],
           tooltips: { controls: true, seek: true },
+          invertTime: false,
+          toggleInvert: false,
         })
       } catch (error) {
         console.error('Plyr init failed:', error)
@@ -510,6 +514,7 @@ export default function Watch(){
   const deepLinkSec = parseDeepLinkTime(searchParams.get('t'))
   const { user, isAuthenticated, loading: authLoading } = useAuth()
   const toast = useToast()
+  const { openMiniplayer, peekHandoff, consumeHandoff } = useMiniplayer()
   const [video,setVideo] = useState(null)
   const [videoLiked, setVideoLiked] = useState(false)
   const [videoLikesCount, setVideoLikesCount] = useState(0)
@@ -1273,6 +1278,7 @@ export default function Watch(){
 
       hasResumed = true
       if (deepLinkSec !== null) {
+        consumeHandoff(videoId)
         if (deepLinkSec >= 0 && deepLinkSec < duration) {
           try {
             activeVideoEl.currentTime = deepLinkSec
@@ -1280,6 +1286,20 @@ export default function Watch(){
           } catch {
             void 0
           }
+        }
+        return
+      }
+      const handoff = peekHandoff(videoId)
+      if (handoff) {
+        try {
+          const target = Math.max(0, Math.min(duration - 0.1, Number(handoff.currentTime) || 0))
+          activeVideoEl.currentTime = target
+          consumeHandoff(videoId)
+          if (handoff.isPlaying) {
+            activeVideoEl.play().catch(() => {})
+          }
+        } catch {
+          consumeHandoff(videoId)
         }
         return
       }
@@ -1342,7 +1362,7 @@ export default function Watch(){
       observer?.disconnect()
       detachVideo()
     }
-  }, [id, video?._id, deepLinkSec, toast])
+  }, [id, video?._id, deepLinkSec, peekHandoff, consumeHandoff, toast])
 
   useEffect(() => {
     const canvas = ambientCanvasRef.current
@@ -1548,6 +1568,51 @@ export default function Watch(){
     }
   }, [id, video?._id])
 
+  const handleOpenMiniplayer = useCallback(() => {
+    if (!video?._id || !video?.videoFile) return
+    const videoEl = playerWrapperRef.current?.querySelector('video')
+    const currentTime = Number(videoEl?.currentTime) || 0
+    const isPlaying = videoEl ? !videoEl.paused : false
+    const volume = typeof videoEl?.volume === 'number' ? videoEl.volume : 1
+    const muted = Boolean(videoEl?.muted)
+    const playbackRate = typeof videoEl?.playbackRate === 'number' ? videoEl.playbackRate : 1
+    if (videoEl && !videoEl.paused) {
+      videoEl.pause()
+    }
+    openMiniplayer({
+      videoId: video._id,
+      title: video.title,
+      channelName: ownerName,
+      thumbnail: resolveMediaUrl(video.thumbnail),
+      videoUrl: resolveMediaUrl(video.videoFile),
+      currentTime,
+      isPlaying,
+      volume,
+      muted,
+      playbackRate,
+    })
+    navigate('/')
+  }, [video, ownerName, openMiniplayer, navigate])
+
+  useEffect(() => {
+    const handleMiniplayerShortcut = (e) => {
+      if (e.key?.toLowerCase() !== 'i' || e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target
+      const tag = target?.tagName
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+      handleOpenMiniplayer()
+    }
+    window.addEventListener('keydown', handleMiniplayerShortcut)
+    return () => window.removeEventListener('keydown', handleMiniplayerShortcut)
+  }, [handleOpenMiniplayer])
+
   const chaptersEnabled = Boolean(video?.chaptersEnabled)
   const chapters = useMemo(() => {
     if (!chaptersEnabled || !Array.isArray(video?.chapters)) return []
@@ -1726,6 +1791,15 @@ export default function Watch(){
             duration={Number(video?.duration) || 0}
             overlayEnabled={overlayEnabled}
             localBurst={localBurst}
+          />
+          <PlayerControlsPortal
+            containerRef={playerWrapperRef}
+            isTheater={isTheaterMode}
+            onToggleTheater={() => setIsTheaterMode((prev) => !prev)}
+            ambientEnabled={ambientEnabled}
+            onToggleAmbient={() => setAmbientEnabled((prev) => !prev)}
+            onOpenMiniplayer={handleOpenMiniplayer}
+            canMiniplayer={Boolean(video?._id && video?.videoFile)}
           />
         </div>
         <MostReplayedHeatmap
@@ -2145,48 +2219,6 @@ export default function Watch(){
                 </AnimatePresence>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setAmbientEnabled((prev) => !prev)}
-                aria-pressed={ambientEnabled}
-                title="Ambient glow"
-                className={`group relative inline-flex items-center justify-center p-2.5 rounded-full border active:scale-95 transition ${
-                  ambientEnabled
-                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/55'
-                    : 'bg-white/[0.06] text-white/80 border-white/10 hover:bg-white/[0.11] hover:border-[#00F0FF]/45'
-                }`}
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1.9}
-                    d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364-6.364l-1.414 1.414M7.05 16.95l-1.414 1.414m12.728 0l-1.414-1.414M7.05 7.05L5.636 5.636M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                  />
-                </svg>
-                <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-[#1C2128] border border-white/10 text-[11px] text-white whitespace-nowrap shadow-lg opacity-0 group-hover:opacity-100 transition">
-                  Ambient glow
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsTheaterMode((prev) => !prev)}
-                aria-pressed={isTheaterMode}
-                title="Theater mode (T)"
-                className={`group relative hidden lg:inline-flex items-center justify-center p-2.5 rounded-full border active:scale-95 transition ${
-                  isTheaterMode
-                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/55'
-                    : 'bg-white/[0.06] text-white/80 border-white/10 hover:bg-white/[0.11] hover:border-[#00F0FF]/45'
-                }`}
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <rect x="3" y="6" width="18" height="12" rx="2" strokeWidth={1.9} />
-                </svg>
-                <span className="pointer-events-none absolute -top-9 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-[#1C2128] border border-white/10 text-[11px] text-white whitespace-nowrap shadow-lg opacity-0 group-hover:opacity-100 transition">
-                  Theater mode (T)
-                </span>
-              </button>
             </div>
           </div>
 

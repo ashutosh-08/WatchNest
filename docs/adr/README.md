@@ -14,6 +14,8 @@ Sequential decision records for major features and architectural trade-offs in W
 | [ADR-0004](0004-clickable-timestamps-and-video-chapters.md) | Clickable Timestamps, Auto-Parsed Video Chapters, and `?t=` Deep Linking | Accepted | December 2026 |
 | [ADR-0005](0005-creator-channel-studio-redesign.md) | Creator Channel Studio Redesign & Edit Video Modal | Accepted | December 2026 |
 | [ADR-0006](0006-structured-chapters-and-thumbnail-sidebar.md) | Structured Video Chapters & Thumbnail Sidebar | Accepted | December 2026 |
+| [ADR-0007](0007-persistent-floating-miniplayer.md) | Persistent Floating Miniplayer | Accepted | December 2026 |
+| [ADR-0008](0008-in-player-glass-controls-portal.md) | In-Player Frosted-Glass Pill Controls Portal | Accepted | December 2026 |
 
 ---
 
