@@ -4,6 +4,7 @@ import { Subscription } from "../models/subsciption.models.js";
 import { Comment } from "../models/comment.model.js";
 import { Playlist } from "../models/playlist.model.js";
 import { User } from "../models/user.model.js";
+import { VideoHeatmap } from "../models/videoHeatmap.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -400,6 +401,7 @@ const deleteVideo = asyncHandler(async (req, res) => {
         Comment.deleteMany({ video: VideoID }),
         Playlist.updateMany({ videos: VideoID }, { $pull: { videos: VideoID } }),
         User.updateMany({ watchHistory: VideoID }, { $pull: { watchHistory: VideoID } }),
+        VideoHeatmap.deleteOne({ video: VideoID }),
     ]);
 
     const cleanupTargets = [
@@ -725,6 +727,151 @@ const retryVideoStoryboard = asyncHandler(async (req, res) => {
     );
 });
 
+const getVideoHeatmap = asyncHandler(async (req, res) => {
+    const VideoID = getValidatedVideoId(req.params.VideoID);
+
+    const video = await Video.findById(VideoID).select("owner isPublished");
+    if (!video) throw new ApiError(404, "Video not found!");
+
+    if (video.isPublished === false) {
+        const isOwner = req.user?._id && video.owner?.toString() === req.user._id.toString();
+        if (!isOwner) {
+            throw new ApiError(404, "Video not found or is private");
+        }
+    }
+
+    const doc = await VideoHeatmap.findOne({ video: VideoID }).lean();
+    const raw =
+        Array.isArray(doc?.buckets) && doc.buckets.length === 100
+            ? doc.buckets
+            : Array(100).fill(0);
+
+    const hasRawData = raw.some((val) => Number(val) > 0);
+    if (!hasRawData) {
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                { buckets: Array(100).fill(0), peakBucket: 0, peakRatio: 0, hasData: false },
+                "Video heatmap fetched successfully"
+            )
+        );
+    }
+
+    const smoothed = raw.map((_, index) => {
+        const prev = Number(raw[index > 0 ? index - 1 : index]) || 0;
+        const curr = Number(raw[index]) || 0;
+        const next = Number(raw[index < 99 ? index + 1 : index]) || 0;
+        return prev * 0.25 + curr * 0.5 + next * 0.25;
+    });
+
+    const maxVal = Math.max(...smoothed);
+    if (!Number.isFinite(maxVal) || maxVal <= 0) {
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                { buckets: Array(100).fill(0), peakBucket: 0, peakRatio: 0, hasData: false },
+                "Video heatmap fetched successfully"
+            )
+        );
+    }
+
+    const buckets = smoothed.map((val) => Number((val / maxVal).toFixed(4)));
+    let peakBucket = 0;
+    for (let i = 1; i < smoothed.length; i++) {
+        if (smoothed[i] > smoothed[peakBucket]) {
+            peakBucket = i;
+        }
+    }
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            {
+                buckets,
+                peakBucket,
+                peakRatio: Number((peakBucket / 99).toFixed(4)),
+                hasData: true,
+            },
+            "Video heatmap fetched successfully"
+        )
+    );
+});
+
+const recordVideoHeatmap = asyncHandler(async (req, res) => {
+    const VideoID = getValidatedVideoId(req.params.VideoID);
+
+    const video = await Video.findById(VideoID).select("owner isPublished");
+    if (!video) throw new ApiError(404, "Video not found!");
+
+    if (video.isPublished === false) {
+        const isOwner = req.user?._id && video.owner?.toString() === req.user._id.toString();
+        if (!isOwner) {
+            throw new ApiError(404, "Video not found or is private");
+        }
+    }
+
+    const rawIntervals = req.body?.intervals;
+    if (!Array.isArray(rawIntervals)) {
+        throw new ApiError(400, "intervals array is required");
+    }
+
+    const diff = new Int32Array(101);
+    let validCount = 0;
+
+    for (const item of rawIntervals.slice(0, 20)) {
+        const rawStart = Number(item?.start);
+        const rawEnd = Number(item?.end);
+        if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) continue;
+
+        let start = Math.max(0, Math.min(99, Math.trunc(rawStart)));
+        let end = Math.max(0, Math.min(99, Math.trunc(rawEnd)));
+        if (start > end) {
+            const temp = start;
+            start = end;
+            end = temp;
+        }
+
+        diff[start] += 1;
+        diff[end + 1] -= 1;
+        validCount += 1;
+    }
+
+    if (validCount === 0) {
+        return res.status(200).json(
+            new ApiResponse(200, { recorded: false }, "No valid heatmap intervals")
+        );
+    }
+
+    const incPayload = { totalSessions: 1 };
+    let running = 0;
+    for (let i = 0; i < 100; i++) {
+        running += diff[i];
+        if (running > 0) {
+            incPayload[`buckets.${i}`] = running;
+        }
+    }
+
+    try {
+        await VideoHeatmap.updateOne(
+            { video: VideoID },
+            { $setOnInsert: { video: VideoID, buckets: Array(100).fill(0), totalSessions: 0 } },
+            { upsert: true }
+        );
+    } catch (err) {
+        if (err?.code !== 11000) throw err;
+    }
+
+    await VideoHeatmap.findOneAndUpdate(
+        { video: VideoID },
+        { $inc: incPayload },
+        { new: true }
+    );
+
+    return res.status(200).json(
+        new ApiResponse(200, { recorded: true }, "Video heatmap updated successfully")
+    );
+});
+
 export {
     UploadVideo,
     getVideobyId,
@@ -736,4 +883,6 @@ export {
     incrementVideoViews,
     getVideoStoryboard,
     retryVideoStoryboard,
+    getVideoHeatmap,
+    recordVideoHeatmap,
 }

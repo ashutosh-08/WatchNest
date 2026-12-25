@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { getOptimizedThumbnail } from '../utils/media';
+import { getResumeRatio } from '../utils/watchProgress';
 import HoverVideoPreview from './HoverVideoPreview';
 
 const formatViews = (views = 0) => {
@@ -60,6 +61,7 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
           videoUrl={video.videoFile}
           alt={video.title}
           duration={video.duration}
+          resumeRatio={getResumeRatio(video._id)}
         >
           {video.isPublished === false && (
             <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-300/40 backdrop-blur-sm">

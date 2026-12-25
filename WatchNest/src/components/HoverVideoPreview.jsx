@@ -20,6 +20,7 @@ export default function HoverVideoPreview({
   duration = 0,
   badgeClassName = 'bottom-2 right-2 text-[11px]',
   imgClassName = 'w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300',
+  resumeRatio = 0,
   children = null,
 }) {
   const intentTimerRef = useRef(null);
@@ -128,6 +129,19 @@ export default function HoverVideoPreview({
           }`}
         />
       )}
+      {resumeRatio > 0 && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-0 inset-x-0 h-[3px] bg-white/25 transition-opacity duration-200 ${
+            isPlaying ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div
+            className="h-full w-full bg-gradient-to-r from-[#FF2E54] to-[#FF7A45] shadow-[0_0_8px_rgba(255,46,84,0.65)] origin-left"
+            style={{ transform: `scaleX(${Math.min(1, Math.max(0, resumeRatio))})` }}
+          />
+        </div>
+      )}
       {shouldMount && (
         <div
           aria-hidden="true"
@@ -136,7 +150,7 @@ export default function HoverVideoPreview({
           }`}
         >
           <div
-            className="h-full w-full bg-[#39FF14] origin-left transition-transform duration-150"
+            className="h-full w-full bg-[#00F0FF] origin-left transition-transform duration-150"
             style={{ transform: `scaleX(${progress})` }}
           />
         </div>

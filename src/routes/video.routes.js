@@ -12,6 +12,8 @@ import {
     incrementVideoViews,
     getVideoStoryboard,
     retryVideoStoryboard,
+    getVideoHeatmap,
+    recordVideoHeatmap,
 } from "../controllers/video.controller.js";
 
 const router = Router();
@@ -38,6 +40,9 @@ router.route("/upload").post(verifyJWT,
 router.route("/my-videos").get(verifyJWT, getUserVideos);
 router.route("/:VideoID/storyboard").get(optionalVerifyJWT, getVideoStoryboard);
 router.route("/:VideoID/storyboard/retry").post(verifyJWT, retryVideoStoryboard);
+router.route("/:VideoID/heatmap")
+    .get(optionalVerifyJWT, getVideoHeatmap)
+    .post(optionalVerifyJWT, recordVideoHeatmap);
 
 router.route("/:VideoID").get(optionalVerifyJWT, getVideobyId);
 

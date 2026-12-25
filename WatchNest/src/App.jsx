@@ -17,6 +17,7 @@ import Profile from './pages/Profile';
 import PlaylistDetail from './pages/PlaylistDetail';
 import Channel from './pages/Channel';
 import Settings from './pages/Settings';
+import Subscriptions from './pages/Subscriptions';
 
 function WatchRouteWrapper() {
   const { id } = useParams();
@@ -64,6 +65,7 @@ function AppShell() {
             <Route path="/search" element={<Search />} />
             <Route path="/playlist/:id" element={<PlaylistDetail />} />
             <Route path="/channel/:username" element={<Channel />} />
+            <Route path="/subscriptions" element={<Subscriptions />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
 

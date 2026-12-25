@@ -39,6 +39,12 @@ export const videoService = {
 
   retryVideoStoryboard: (videoId) =>
     api.post(`/videos/${videoId}/storyboard/retry`),
+
+  getVideoHeatmap: (videoId) =>
+    api.get(`/videos/${videoId}/heatmap`),
+
+  recordVideoHeatmap: (videoId, intervals) =>
+    api.post(`/videos/${videoId}/heatmap`, { intervals }),
 };
 
 // Comment Service
@@ -78,6 +84,11 @@ export const subscriptionService = {
 
   getSubscribedChannels: (userId) =>
     api.get(`/subscriptions/u/${userId}/subscribed`),
+
+  getSubscriptionsFeed: (page = 1, limit = 12, channelId = '') =>
+    api.get('/subscriptions/feed', {
+      params: { page, limit, ...(channelId ? { channelId } : {}) },
+    }),
 };
 
 // Playlist Service

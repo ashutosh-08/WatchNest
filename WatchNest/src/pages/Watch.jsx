@@ -4,8 +4,17 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { AnimatedEmoji, AnimatedEmojiText, CURATED_EMOJIS } from '../components/AnimatedEmoji'
 import HoverVideoPreview from '../components/HoverVideoPreview'
+import MostReplayedHeatmap from '../components/MostReplayedHeatmap'
 import { videoService, commentService, subscriptionService, likeService, playlistService } from '../services/api.service'
+import api from '../utils/api'
+import { timeToBucket } from '../utils/heatmap'
 import { getOptimizedThumbnail } from '../utils/media'
+import {
+  clearWatchProgress,
+  getResumeRatio,
+  getWatchProgress,
+  saveWatchProgress,
+} from '../utils/watchProgress'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import Plyr from 'plyr'
@@ -501,6 +510,7 @@ export default function Watch(){
   const [newPlaylistDesc, setNewPlaylistDesc] = useState('')
   const [creatingPlaylist, setCreatingPlaylist] = useState(false)
   const [storyboard, setStoryboard] = useState(null)
+  const [heatmapData, setHeatmapData] = useState(null)
   const [comments, setComments] = useState([])
   const [loading,setLoading]=useState(true)
   const [fetchError, setFetchError] = useState('')
@@ -618,6 +628,7 @@ export default function Watch(){
       setIsSubscribed(false)
       setOwnerSubscribersCount(0)
       setStoryboard(null)
+      setHeatmapData(null)
       setComments([])
       try{
         const videoRes = await videoService.getVideoById(id)
@@ -672,6 +683,17 @@ export default function Watch(){
             if (!isActive) return
             console.error('Failed to fetch comments:', commentsError)
             setComments([])
+          })
+
+        videoService
+          .getVideoHeatmap(id)
+          .then((heatmapRes) => {
+            if (!isActive) return
+            setHeatmapData(heatmapRes?.data?.data || null)
+          })
+          .catch(() => {
+            if (!isActive) return
+            setHeatmapData(null)
           })
       }catch(err){
         if (!isActive) return
@@ -1120,6 +1142,107 @@ export default function Watch(){
   }, [])
 
   useEffect(() => {
+    const videoId = id
+    if (!videoId || !video?._id) return
+
+    const wrapper = playerWrapperRef.current
+    if (!wrapper) return
+
+    let activeVideoEl = null
+    let hasResumed = false
+    let lastSavedAt = 0
+
+    const formatResumeTime = (secondsInput) => {
+      const safe = Math.max(0, Math.floor(Number(secondsInput) || 0))
+      const mins = Math.floor(safe / 60)
+      const secs = String(safe % 60).padStart(2, '0')
+      return `${mins}:${secs}`
+    }
+
+    const persistCurrentProgress = (force = false) => {
+      if (!activeVideoEl) return
+      const { currentTime, duration, readyState, ended } = activeVideoEl
+      if (readyState < 1 || !Number.isFinite(duration) || duration <= 0) return
+
+      if (ended || currentTime / duration >= 0.95) {
+        clearWatchProgress(videoId)
+        return
+      }
+
+      const now = Date.now()
+      if (!force && now - lastSavedAt < 4000) return
+      lastSavedAt = now
+      saveWatchProgress(videoId, currentTime, duration)
+    }
+
+    const tryAutoResume = () => {
+      if (!activeVideoEl || hasResumed) return
+      const { duration, readyState } = activeVideoEl
+      if (readyState < 1 || !Number.isFinite(duration) || duration <= 0) return
+
+      hasResumed = true
+      const saved = getWatchProgress(videoId)
+      if (!saved) return
+      if (saved.currentTime >= 5 && saved.currentTime < duration - 10) {
+        try {
+          activeVideoEl.currentTime = saved.currentTime
+          toast.info(`Resumed at ${formatResumeTime(saved.currentTime)}`)
+        } catch {
+          void 0
+        }
+      }
+    }
+
+    const handleTimeUpdate = () => persistCurrentProgress(false)
+    const handlePauseOrSeek = () => persistCurrentProgress(true)
+    const handleEnded = () => clearWatchProgress(videoId)
+    const handleVisibilityChange = () => {
+      if (document.hidden) persistCurrentProgress(true)
+    }
+
+    const detachVideo = () => {
+      if (!activeVideoEl) return
+      activeVideoEl.removeEventListener('loadedmetadata', tryAutoResume)
+      activeVideoEl.removeEventListener('timeupdate', handleTimeUpdate)
+      activeVideoEl.removeEventListener('pause', handlePauseOrSeek)
+      activeVideoEl.removeEventListener('seeked', handlePauseOrSeek)
+      activeVideoEl.removeEventListener('ended', handleEnded)
+      activeVideoEl = null
+    }
+
+    const attachVideo = () => {
+      const nextVideo = wrapper.querySelector('video')
+      if (nextVideo === activeVideoEl) return
+      detachVideo()
+      if (!nextVideo) return
+      activeVideoEl = nextVideo
+      activeVideoEl.addEventListener('loadedmetadata', tryAutoResume)
+      activeVideoEl.addEventListener('timeupdate', handleTimeUpdate)
+      activeVideoEl.addEventListener('pause', handlePauseOrSeek)
+      activeVideoEl.addEventListener('seeked', handlePauseOrSeek)
+      activeVideoEl.addEventListener('ended', handleEnded)
+      if (activeVideoEl.readyState >= 1) {
+        tryAutoResume()
+      }
+    }
+
+    attachVideo()
+    const observer =
+      typeof window !== 'undefined' && typeof window.MutationObserver !== 'undefined'
+        ? new window.MutationObserver(() => attachVideo())
+        : null
+    observer?.observe(wrapper, { childList: true, subtree: true })
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      persistCurrentProgress(true)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      observer?.disconnect()
+      detachVideo()
+    }
+  }, [id, video?._id, toast])
+
+  useEffect(() => {
     const canvas = ambientCanvasRef.current
     const ctx = canvas?.getContext?.('2d')
     if (ctx && canvas) {
@@ -1195,6 +1318,133 @@ export default function Watch(){
       setAmbientHasLiveFrame(false)
     }
   }, [id, ambientEnabled, video?._id])
+
+  useEffect(() => {
+    const videoId = id
+    if (!videoId || !video?._id) return
+
+    const wrapper = playerWrapperRef.current
+    if (!wrapper) return
+
+    let activeVideoEl = null
+    let activeSegment = null
+    let lastTrackedTime = null
+    let pendingIntervals = []
+
+    const commitActiveSegment = () => {
+      if (!activeSegment) return
+      pendingIntervals.push({ start: activeSegment.start, end: activeSegment.end })
+      activeSegment = null
+      lastTrackedTime = null
+    }
+
+    const flushIntervals = (useKeepalive = false) => {
+      commitActiveSegment()
+      if (pendingIntervals.length === 0) return
+
+      const batch = pendingIntervals.splice(0, 20)
+      if (useKeepalive) {
+        const baseUrl = String(api.defaults.baseURL || '').replace(/\/+$/, '')
+        const url = `${baseUrl}/videos/${videoId}/heatmap`
+        const headers = { 'Content-Type': 'application/json' }
+        try {
+          const token = window.localStorage.getItem('accessToken')
+          if (token) headers.Authorization = `Bearer ${token}`
+        } catch {
+          void 0
+        }
+        window
+          .fetch(url, {
+            method: 'POST',
+            headers,
+            credentials: 'include',
+            keepalive: true,
+            body: JSON.stringify({ intervals: batch }),
+          })
+          .catch(() => {})
+        return
+      }
+
+      videoService.recordVideoHeatmap(videoId, batch).catch(() => {})
+    }
+
+    const handleTimeUpdate = () => {
+      if (!activeVideoEl || activeVideoEl.paused || activeVideoEl.ended || activeVideoEl.seeking) {
+        return
+      }
+      const { currentTime, duration, readyState } = activeVideoEl
+      if (readyState < 1 || !Number.isFinite(duration) || duration <= 0) return
+
+      const bucket = timeToBucket(currentTime, duration)
+      if (!activeSegment) {
+        activeSegment = { start: bucket, end: bucket }
+      } else if (lastTrackedTime !== null && Math.abs(currentTime - lastTrackedTime) > 3) {
+        commitActiveSegment()
+        if (pendingIntervals.length >= 20) {
+          flushIntervals(false)
+        }
+        activeSegment = { start: bucket, end: bucket }
+      } else if (bucket > activeSegment.end) {
+        activeSegment.end = bucket
+      }
+      lastTrackedTime = currentTime
+    }
+
+    const handleSeeking = () => {
+      commitActiveSegment()
+      if (pendingIntervals.length >= 20) {
+        flushIntervals(false)
+      }
+    }
+
+    const handlePauseOrEnd = () => {
+      flushIntervals(false)
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        flushIntervals(true)
+      }
+    }
+
+    const detachVideo = () => {
+      if (!activeVideoEl) return
+      activeVideoEl.removeEventListener('timeupdate', handleTimeUpdate)
+      activeVideoEl.removeEventListener('seeking', handleSeeking)
+      activeVideoEl.removeEventListener('pause', handlePauseOrEnd)
+      activeVideoEl.removeEventListener('ended', handlePauseOrEnd)
+      activeVideoEl = null
+    }
+
+    const attachVideo = () => {
+      const nextVideo = wrapper.querySelector('video')
+      if (nextVideo === activeVideoEl) return
+      detachVideo()
+      if (!nextVideo) return
+      activeVideoEl = nextVideo
+      activeVideoEl.addEventListener('timeupdate', handleTimeUpdate)
+      activeVideoEl.addEventListener('seeking', handleSeeking)
+      activeVideoEl.addEventListener('pause', handlePauseOrEnd)
+      activeVideoEl.addEventListener('ended', handlePauseOrEnd)
+    }
+
+    attachVideo()
+    const observer =
+      typeof window !== 'undefined' && typeof window.MutationObserver !== 'undefined'
+        ? new window.MutationObserver(() => attachVideo())
+        : null
+    observer?.observe(wrapper, { childList: true, subtree: true })
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    const flushTimer = window.setInterval(() => flushIntervals(false), 25000)
+
+    return () => {
+      window.clearInterval(flushTimer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      observer?.disconnect()
+      flushIntervals(true)
+      detachVideo()
+    }
+  }, [id, video?._id])
 
   const handleShareVideo = async () => {
     try {
@@ -1293,6 +1543,12 @@ export default function Watch(){
             onFirstPlay={handleFirstPlay}
           />
         </div>
+        <MostReplayedHeatmap
+          containerRef={playerWrapperRef}
+          heatmapData={heatmapData}
+          duration={Number(video?.duration) || 0}
+          active={Boolean(video?._id)}
+        />
         {import.meta.env.DEV && (
           <p className="relative z-10 text-xs text-white/55 mt-2">
             Storyboard status: <span className="text-white/85">{storyboardState}</span>
@@ -1989,6 +2245,7 @@ export default function Watch(){
                           videoUrl={recommendedVideo.videoFile}
                           alt={recommendedVideo.title}
                           duration={recommendedVideo.duration}
+                          resumeRatio={getResumeRatio(recommendedVideo._id)}
                           badgeClassName="bottom-1.5 right-1.5 text-[10px]"
                           imgClassName="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         />

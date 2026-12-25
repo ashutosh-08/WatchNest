@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Subscription } from "../models/subsciption.models.js";
 import { User } from "../models/user.model.js";
+import { Video } from "../models/video.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -178,4 +179,163 @@ const getSubscribedChannels = asyncHandler(async (req, res) => {
         .json(new ApiResponse(200, subscribedChannels.map(normalizeSubscriberMedia), "Subscribed channels fetched successfully!"));
 });
 
-export { toggleSubscription, getUserChannelSubscribers, getSubscribedChannels };
+const getSubscriptionsFeed = asyncHandler(async (req, res) => {
+    const { page = 1, limit = 12, channelId = "" } = req.query;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(48, Math.max(1, parseInt(limit, 10) || 12));
+
+    if (channelId?.trim() && !mongoose.Types.ObjectId.isValid(channelId)) {
+        throw new ApiError(400, "Invalid channel ID!");
+    }
+
+    const subscriptions = await Subscription.aggregate([
+        {
+            $match: {
+                subscriber: new mongoose.Types.ObjectId(req.user._id),
+            },
+        },
+        {
+            $lookup: {
+                from: "users",
+                localField: "channel",
+                foreignField: "_id",
+                pipeline: [
+                    {
+                        $project: {
+                            _id: 1,
+                            username: 1,
+                            fullName: 1,
+                            avatar: 1,
+                        },
+                    },
+                ],
+                as: "channelDetails",
+            },
+        },
+        {
+            $unwind: "$channelDetails",
+        },
+        {
+            $sort: { createdAt: -1 },
+        },
+    ]);
+
+    const channels = subscriptions.map((entry) => ({
+        ...entry.channelDetails,
+        avatar: toHttps(entry.channelDetails.avatar),
+    }));
+
+    const subscribedIds = channels.map((ch) => ch._id);
+    const trimmedChannelId = channelId?.trim();
+
+    if (
+        subscribedIds.length === 0 ||
+        (trimmedChannelId && !subscribedIds.some((id) => id.toString() === trimmedChannelId))
+    ) {
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                {
+                    channels,
+                    videos: [],
+                    totalVideos: 0,
+                    page: pageNum,
+                    totalPages: 0,
+                    hasMore: false,
+                },
+                "Subscriptions feed fetched successfully!"
+            )
+        );
+    }
+
+    const targetOwnerIds = trimmedChannelId
+        ? [new mongoose.Types.ObjectId(trimmedChannelId)]
+        : subscribedIds;
+
+    const filter = {
+        owner: { $in: targetOwnerIds },
+        isPublished: { $ne: false },
+    };
+
+    const [videos, totalVideos] = await Promise.all([
+        Video.aggregate([
+            { $match: filter },
+            { $sort: { createdAt: -1 } },
+            { $skip: (pageNum - 1) * limitNum },
+            { $limit: limitNum },
+            {
+                $lookup: {
+                    from: "users",
+                    localField: "owner",
+                    foreignField: "_id",
+                    as: "ownerDetails",
+                },
+            },
+            {
+                $unwind: {
+                    path: "$ownerDetails",
+                    preserveNullAndEmptyArrays: true,
+                },
+            },
+            {
+                $project: {
+                    _id: 1,
+                    title: 1,
+                    description: 1,
+                    videoFile: 1,
+                    thumbnail: 1,
+                    duration: 1,
+                    views: 1,
+                    isPublished: 1,
+                    storyboardStatus: 1,
+                    storyboardSpriteUrl: 1,
+                    storyboardVttUrl: 1,
+                    createdAt: 1,
+                    "ownerDetails._id": 1,
+                    "ownerDetails.username": 1,
+                    "ownerDetails.avatar": 1,
+                    "ownerDetails.fullName": 1,
+                },
+            },
+        ]),
+        Video.countDocuments(filter),
+    ]);
+
+    const normalizedVideos = videos.map((video) => ({
+        ...video,
+        videoFile: toHttps(video.videoFile),
+        thumbnail: toHttps(video.thumbnail),
+        storyboardSpriteUrl: toHttps(video.storyboardSpriteUrl),
+        storyboardVttUrl: toHttps(video.storyboardVttUrl),
+        ownerDetails: video.ownerDetails
+            ? {
+                  ...video.ownerDetails,
+                  avatar: toHttps(video.ownerDetails.avatar),
+              }
+            : undefined,
+    }));
+
+    const totalPages = Math.ceil(totalVideos / limitNum);
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            {
+                channels,
+                videos: normalizedVideos,
+                totalVideos,
+                page: pageNum,
+                totalPages,
+                hasMore: pageNum < totalPages,
+            },
+            "Subscriptions feed fetched successfully!"
+        )
+    );
+});
+
+export {
+    toggleSubscription,
+    getUserChannelSubscribers,
+    getSubscribedChannels,
+    getSubscriptionsFeed,
+};

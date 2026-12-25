@@ -15,6 +15,7 @@ Database name: `videotube` (`src/constants.js`).
 | `Subscription` | `src/models/subsciption.models.js` | `subscriber` (ObjectId), `channel` (ObjectId) | `subscriber` -> `User`, `channel` -> `User` |
 | `Like` | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId); partial unique indexes on `{ video, likedBy }` & `{ comment, likedBy }` | `Comment`, `Video`, `User`, `Tweet` |
 | `Playlist` | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
+| `VideoHeatmap` | `src/models/videoHeatmap.model.js` | `video` (ObjectId, unique, indexed), `buckets` (Number[100], default zeros), `totalSessions` (Number, default 0) | `video` -> `Video` |
 | `Tweet` *(unmounted)* | `src/models/tweet.model.js` | `content` (String), `owner` (ObjectId) | `owner` -> `User` |
 
 ---
@@ -41,10 +42,12 @@ Database name: `videotube` (`src/constants.js`).
 - `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
 - `GET /videos/:VideoID/storyboard` — `optionalVerifyJWT` -> `getVideoStoryboard` (owner-only if `isPublished: false`)
 - `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
+- `GET /videos/:VideoID/heatmap` — `optionalVerifyJWT` -> `getVideoHeatmap` (100 smoothed normalized buckets `0..1`, `peakBucket`, `peakRatio`, `hasData`; owner-only if `isPublished: false`)
+- `POST /videos/:VideoID/heatmap` — `optionalVerifyJWT` -> `recordVideoHeatmap` (accepts `{ intervals: [{ start, end }] }`, max 20 intervals, difference-array + prefix-sum atomic `$inc`)
 - `GET /videos/:VideoID` — `optionalVerifyJWT` -> `getVideobyId` (includes `likesCount`, `isLiked`, `subscribersCount`, `isSubscribed`; returns `404` to non-owners if `isPublished: false`)
 - `POST /videos/:VideoID/views` — `optionalVerifyJWT` -> `incrementVideoViews` (owner-only if `isPublished: false`)
 - `PATCH /videos/:VideoID/update` — `verifyJWT`, `upload.single("thumbnail")` -> `UpdateVideo` (cleans up replaced Cloudinary thumbnail)
-- `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo` (cascades MongoDB `Comment`, `Like`, `Playlist`, `User.watchHistory` & cleans up Cloudinary video/thumbnail/storyboard assets)
+- `DELETE /videos/:VideoID/delete` — `verifyJWT` -> `deleteVideo` (cascades MongoDB `Comment`, `Like`, `Playlist`, `User.watchHistory`, `VideoHeatmap` & cleans up Cloudinary video/thumbnail/storyboard assets)
 - `PATCH /videos/:VideoID/toggle-publish` — `verifyJWT` -> `togglePublishStatus`
 
 ### `/comments` (`src/routes/comment.routes.js` -> `src/controllers/comment.controller.js`)
