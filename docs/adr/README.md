@@ -11,6 +11,9 @@ Sequential decision records for major features and architectural trade-offs in W
 | [ADR-0001](0001-subscriptions-feed-and-resume-progress.md) | Subscriptions Feed & Client-Side Resume Progress Tracking | Accepted | December 2026 |
 | [ADR-0002](0002-most-replayed-heatmap.md) | Most Replayed Heatmap | Accepted | December 2026 |
 | [ADR-0003](0003-timeline-reactions-and-danmaku.md) | Live Timeline Emoji Reactions (Danmaku Removed) | Accepted | December 2026 |
+| [ADR-0004](0004-clickable-timestamps-and-video-chapters.md) | Clickable Timestamps, Auto-Parsed Video Chapters, and `?t=` Deep Linking | Accepted | December 2026 |
+| [ADR-0005](0005-creator-channel-studio-redesign.md) | Creator Channel Studio Redesign & Edit Video Modal | Accepted | December 2026 |
+| [ADR-0006](0006-structured-chapters-and-thumbnail-sidebar.md) | Structured Video Chapters & Thumbnail Sidebar | Accepted | December 2026 |
 
 ---
 

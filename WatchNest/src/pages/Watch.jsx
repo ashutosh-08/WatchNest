@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { AnimatedEmoji, AnimatedEmojiText, CURATED_EMOJIS } from '../components/AnimatedEmoji'
@@ -7,6 +7,16 @@ import HoverVideoPreview from '../components/HoverVideoPreview'
 import MostReplayedHeatmap from '../components/MostReplayedHeatmap'
 import TimelineOverlay from '../components/TimelineOverlay'
 import TimelineInteractionBar from '../components/TimelineInteractionBar'
+import TimestampText from '../components/TimestampText'
+import {
+  VideoChaptersPanel,
+  VideoChaptersTrigger,
+  useActiveChapterIndex,
+} from '../components/VideoChapters'
+import {
+  formatSecondsToTimestamp,
+  parseDeepLinkTime,
+} from '../utils/timestamps'
 import { videoService, commentService, subscriptionService, likeService, playlistService } from '../services/api.service'
 import api from '../utils/api'
 import { timeToBucket } from '../utils/heatmap'
@@ -496,6 +506,8 @@ const StoryboardVideoPlayer = React.memo(function StoryboardVideoPlayer({
 export default function Watch(){
   const {id} = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const deepLinkSec = parseDeepLinkTime(searchParams.get('t'))
   const { user, isAuthenticated, loading: authLoading } = useAuth()
   const toast = useToast()
   const [video,setVideo] = useState(null)
@@ -532,6 +544,11 @@ export default function Watch(){
   const [subscribeBurstKey, setSubscribeBurstKey] = useState(0)
   const [emojiBurst, setEmojiBurst] = useState(null)
   const [shareCopied, setShareCopied] = useState(false)
+  const [chaptersPanelOpen, setChaptersPanelOpen] = useState(true)
+  const [showSharePopover, setShowSharePopover] = useState(false)
+  const [shareAtCurrentTime, setShareAtCurrentTime] = useState(false)
+  const [shareCurrentSec, setShareCurrentSec] = useState(0)
+  const sharePopoverRef = useRef(null)
   const [justSavedPlaylist, setJustSavedPlaylist] = useState(false)
   const [ambientEnabled, setAmbientEnabled] = useState(() => {
     try {
@@ -633,6 +650,8 @@ export default function Watch(){
       setFetchError('')
       setDescriptionExpanded(false)
       setComposerFocused(false)
+      setShowSharePopover(false)
+      setChaptersPanelOpen(true)
       setVideo(null)
       setVideoLiked(false)
       setVideoLikesCount(0)
@@ -1253,12 +1272,23 @@ export default function Watch(){
       if (readyState < 1 || !Number.isFinite(duration) || duration <= 0) return
 
       hasResumed = true
+      if (deepLinkSec !== null) {
+        if (deepLinkSec >= 0 && deepLinkSec < duration) {
+          try {
+            activeVideoEl.currentTime = deepLinkSec
+            toast.info(`Jumped to ${formatSecondsToTimestamp(deepLinkSec)}`)
+          } catch {
+            void 0
+          }
+        }
+        return
+      }
       const saved = getWatchProgress(videoId)
       if (!saved) return
       if (saved.currentTime >= 5 && saved.currentTime < duration - 10) {
         try {
           activeVideoEl.currentTime = saved.currentTime
-          toast.info(`Resumed at ${formatResumeTime(saved.currentTime)}`)
+          toast.info(`Resumed at ${formatSecondsToTimestamp(saved.currentTime)}`)
         } catch {
           void 0
         }
@@ -1312,7 +1342,7 @@ export default function Watch(){
       observer?.disconnect()
       detachVideo()
     }
-  }, [id, video?._id, toast])
+  }, [id, video?._id, deepLinkSec, toast])
 
   useEffect(() => {
     const canvas = ambientCanvasRef.current
@@ -1518,12 +1548,87 @@ export default function Watch(){
     }
   }, [id, video?._id])
 
+  const chaptersEnabled = Boolean(video?.chaptersEnabled)
+  const chapters = useMemo(() => {
+    if (!chaptersEnabled || !Array.isArray(video?.chapters)) return []
+    return [...video.chapters]
+      .filter((ch) => ch && String(ch.title || '').trim() && Number.isFinite(Number(ch.startSec)))
+      .sort((a, b) => Number(a.startSec) - Number(b.startSec))
+  }, [chaptersEnabled, video?.chapters])
+
+  const {
+    activeIndex: activeChapterIndex,
+    progressEl: chaptersProgressEl,
+    observedDuration: chaptersObservedDuration,
+    hasChapters,
+  } = useActiveChapterIndex(playerWrapperRef, chapters, chaptersEnabled)
+
+  const seekToTimestamp = useCallback((seconds, { scrollToPlayer = false } = {}) => {
+    const wrapper = playerWrapperRef.current
+    const videoEl = wrapper?.querySelector('video')
+    if (!videoEl) return
+    const dur = Number(videoEl.duration)
+    const clamped =
+      Number.isFinite(dur) && dur > 0
+        ? Math.max(0, Math.min(dur - 0.1, Number(seconds) || 0))
+        : Math.max(0, Number(seconds) || 0)
+    try {
+      videoEl.currentTime = clamped
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {})
+      }
+    } catch {
+      void 0
+    }
+    if (scrollToPlayer) {
+      wrapper.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!showSharePopover) return undefined
+    const handleOutside = (e) => {
+      if (sharePopoverRef.current && !sharePopoverRef.current.contains(e.target)) {
+        setShowSharePopover(false)
+      }
+    }
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setShowSharePopover(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    window.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      window.removeEventListener('keydown', handleEsc)
+    }
+  }, [showSharePopover])
+
+  const handleOpenSharePopover = () => {
+    const videoEl = playerWrapperRef.current?.querySelector('video')
+    const cur = Math.max(0, Math.floor(Number(videoEl?.currentTime) || 0))
+    setShareCurrentSec(cur)
+    setShowSharePopover((prev) => !prev)
+  }
+
   const handleShareVideo = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href)
+      const url = new window.URL(window.location.href)
+      if (shareAtCurrentTime && shareCurrentSec > 0) {
+        url.searchParams.set('t', String(shareCurrentSec))
+      } else {
+        url.searchParams.delete('t')
+      }
+      await navigator.clipboard.writeText(url.toString())
       setShareCopied(true)
+      setShowSharePopover(false)
       window.setTimeout(() => setShareCopied(false), 1800)
-      toast.success('Video link copied to clipboard.')
+      toast.success(
+        shareAtCurrentTime && shareCurrentSec > 0
+          ? `Link copied starting at ${formatSecondsToTimestamp(shareCurrentSec)}.`
+          : 'Video link copied to clipboard.'
+      )
     } catch {
       toast.error('Unable to copy link.')
     }
@@ -1639,6 +1744,17 @@ export default function Watch(){
           onStampReaction={handleStampReaction}
           onRequireAuth={handleRequireTimelineAuth}
         />
+        {hasChapters && (
+          <VideoChaptersTrigger
+            chapters={chapters}
+            activeIndex={activeChapterIndex}
+            duration={Number(video?.duration) || 0}
+            observedDuration={chaptersObservedDuration}
+            progressEl={chaptersProgressEl}
+            isOpen={chaptersPanelOpen}
+            onToggleOpen={() => setChaptersPanelOpen((prev) => !prev)}
+          />
+        )}
         {import.meta.env.DEV && (
           <p className="relative z-10 text-xs text-white/55 mt-2">
             Storyboard status: <span className="text-white/85">{storyboardState}</span>
@@ -1951,46 +2067,83 @@ export default function Watch(){
                 <span>{justSavedPlaylist ? 'Saved' : 'Save'}</span>
               </motion.button>
 
-              <motion.button
-                type="button"
-                onClick={handleShareVideo}
-                whileTap={{ scale: 0.94 }}
-                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 transition-colors"
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {shareCopied ? (
-                    <motion.svg
-                      key="copied-icon"
-                      initial={{ scale: 0.75, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.75, opacity: 0 }}
-                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                      className="w-4 h-4 text-[#00FF94]"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
+              <div className="relative" ref={sharePopoverRef}>
+                <motion.button
+                  type="button"
+                  onClick={handleOpenSharePopover}
+                  aria-expanded={showSharePopover}
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-sm border border-white/10 bg-white/[0.06] text-white/90 hover:bg-white/[0.11] hover:border-[#00F0FF]/45 transition-colors"
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    {shareCopied ? (
+                      <motion.svg
+                        key="copied-icon"
+                        initial={{ scale: 0.75, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.75, opacity: 0 }}
+                        transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                        className="w-4 h-4 text-[#00FF94]"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
+                      </motion.svg>
+                    ) : (
+                      <motion.svg
+                        key="share-icon"
+                        initial={{ scale: 0.85, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.85, opacity: 0 }}
+                        transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M15 8l5-5m0 0l-5-5m5 5H9a6 6 0 00-6 6v4" />
+                      </motion.svg>
+                    )}
+                  </AnimatePresence>
+                  <span>{shareCopied ? 'Copied' : 'Share'}</span>
+                </motion.button>
+
+                <AnimatePresence>
+                  {showSharePopover && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                      transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
+                      className="origin-top-right absolute right-0 mt-2 w-60 rounded-xl border border-white/15 bg-[#12161C]/95 backdrop-blur-md p-3 shadow-[0_14px_34px_rgba(0,0,0,0.55)] z-30"
                     >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
-                    </motion.svg>
-                  ) : (
-                    <motion.svg
-                      key="share-icon"
-                      initial={{ scale: 0.85, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.85, opacity: 0 }}
-                      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                      className="w-4 h-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.9} d="M15 8l5-5m0 0l-5-5m5 5H9a6 6 0 00-6 6v4" />
-                    </motion.svg>
+                      <label className="flex items-center gap-2.5 text-xs text-white/85 cursor-pointer select-none mb-2.5">
+                        <input
+                          type="checkbox"
+                          checked={shareAtCurrentTime}
+                          onChange={(e) => setShareAtCurrentTime(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-white/25 bg-white/10 accent-[#39FF14]"
+                        />
+                        <span>
+                          Start at{' '}
+                          <span className="font-mono tabular-nums text-[#00F0FF]">
+                            {formatSecondsToTimestamp(shareCurrentSec)}
+                          </span>
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleShareVideo}
+                        className="w-full py-1.5 px-3 rounded-lg bg-[#39FF14] text-[#080A0C] text-xs font-semibold hover:brightness-110 transition"
+                      >
+                        Copy link
+                      </button>
+                    </motion.div>
                   )}
                 </AnimatePresence>
-                <span>{shareCopied ? 'Copied' : 'Share'}</span>
-              </motion.button>
+              </div>
 
               <button
                 type="button"
@@ -2088,7 +2241,12 @@ export default function Watch(){
                     !descriptionExpanded && isLongDescription ? 'line-clamp-3' : ''
                   }`}
                 >
-                  {renderDescriptionWithHashtags(rawDescription)}
+                  <TimestampText
+                    text={rawDescription}
+                    duration={Number(video?.duration) || 0}
+                    onSeek={(sec) => seekToTimestamp(sec, { scrollToPlayer: true })}
+                    renderText={renderDescriptionWithHashtags}
+                  />
                 </p>
                 {isLongDescription && (
                   <button
@@ -2130,7 +2288,7 @@ export default function Watch(){
                   />
                   {(composerFocused || commentText.trim().length > 0 || showEmojiPicker) && (
                     <div className="flex items-center justify-between gap-2 mt-2.5">
-                      <div className="relative">
+                      <div className="relative flex items-center gap-2">
                         <AnimatePresence>
                           {emojiBurst && (
                             <motion.div
@@ -2154,6 +2312,23 @@ export default function Watch(){
                         >
                           <AnimatedEmoji emoji="😀" size={16} />
                           <span>Emoji</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const videoEl = playerWrapperRef.current?.querySelector('video')
+                            const sec = Math.max(0, Math.floor(Number(videoEl?.currentTime) || 0))
+                            const stamp = formatSecondsToTimestamp(sec)
+                            setCommentText((prev) => {
+                              if (!prev) return `${stamp} `
+                              const needsLeadingSpace = !/\s$/.test(prev)
+                              return `${prev}${needsLeadingSpace ? ' ' : ''}${stamp} `
+                            })
+                          }}
+                          title="Insert current video timestamp"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-medium text-[#00F0FF] border border-[#00F0FF]/25 bg-[#00F0FF]/10 rounded-lg hover:bg-[#00F0FF]/15 transition"
+                        >
+                          <span>+ Timestamp</span>
                         </button>
                         <AnimatePresence>
                           {showEmojiPicker && (
@@ -2239,7 +2414,12 @@ export default function Watch(){
                     </span>
                   </div>
                   <p className="text-white/85 mt-1">
-                    <AnimatedEmojiText text={comment.content} size={18} />
+                    <TimestampText
+                      text={comment.content}
+                      duration={Number(video?.duration) || 0}
+                      onSeek={(sec) => seekToTimestamp(sec, { scrollToPlayer: true })}
+                      renderText={(chunk) => <AnimatedEmojiText text={chunk} size={18} />}
+                    />
                   </p>
                   <div className="mt-2">
                     <motion.button
@@ -2290,12 +2470,24 @@ export default function Watch(){
 
       {/* Sidebar */}
       <aside
-        className={`relative z-10 self-start min-w-0 ${
+        className={`relative z-10 self-start min-w-0 space-y-4 ${
           isTheaterMode
             ? 'lg:col-span-4 lg:col-start-9 lg:row-start-2'
             : 'lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2'
         }`}
       >
+        {hasChapters && (
+          <VideoChaptersPanel
+            chapters={chapters}
+            activeIndex={activeChapterIndex}
+            cues={Array.isArray(storyboard?.cues) ? storyboard.cues : []}
+            vttUrl={resolvedVttUrl}
+            fallbackThumbnail={getOptimizedThumbnail(video?.thumbnail)}
+            isOpen={chaptersPanelOpen}
+            onClose={() => setChaptersPanelOpen(false)}
+            onSeek={(sec) => seekToTimestamp(sec)}
+          />
+        )}
         <div className="bg-[#12161C] border border-white/10 rounded-2xl shadow-[0_18px_40px_rgba(0,0,0,0.35)] p-4 sticky top-20">
           <h3 className="font-sora font-bold text-lg text-white mb-4">Up Next</h3>
           {loadingRecommended ? (

@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { videoService } from '../services/api.service';
+import ChapterEditor, { serializeEditorRowsToChapters } from '../components/ChapterEditor';
 
 export default function Upload() {
   const navigate = useNavigate();
@@ -11,6 +12,8 @@ export default function Upload() {
     thumbnail: null,
     isPublished: true,
   });
+  const [chaptersEnabled, setChaptersEnabled] = useState(false);
+  const [chapterRows, setChapterRows] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -50,6 +53,11 @@ export default function Upload() {
       data.append('videoFile', formData.videoFile);
       if (formData.thumbnail) data.append('thumbnail', formData.thumbnail);
       data.append('isPublished', formData.isPublished);
+      data.append('chaptersEnabled', String(Boolean(chaptersEnabled)));
+      data.append(
+        'chapters',
+        JSON.stringify(serializeEditorRowsToChapters(chapterRows))
+      );
 
       const response = await videoService.uploadVideo(data);
       navigate(`/watch/${response.data.data._id}`);
@@ -171,6 +179,13 @@ export default function Upload() {
               className="hidden"
             />
           </div>
+
+          <ChapterEditor
+            enabled={chaptersEnabled}
+            rows={chapterRows}
+            onToggleEnabled={setChaptersEnabled}
+            onChangeRows={setChapterRows}
+          />
 
           {/* Publish Status */}
           <div className="flex items-center gap-3">

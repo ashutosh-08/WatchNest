@@ -53,6 +53,8 @@ const normalizeVideoMedia = (videoDoc) => {
         thumbWidth: video.storyboardThumbWidth || 160,
         thumbHeight: video.storyboardThumbHeight || 90,
     };
+    video.chaptersEnabled = Boolean(video.chaptersEnabled);
+    video.chapters = Array.isArray(video.chapters) ? video.chapters : [];
     if (video.ownerDetails) {
         video.ownerDetails = {
             ...video.ownerDetails,
@@ -72,6 +74,45 @@ const getValidatedVideoId = (VideoID) => {
     if (!VideoID) throw new ApiError(400, "Video ID is required!");
     if (!mongoose.Types.ObjectId.isValid(VideoID)) throw new ApiError(400, "Invalid Video ID!");
     return VideoID;
+};
+
+const parseOptionalBoolean = (value, fallback) => {
+    if (value === true || value === "true") return true;
+    if (value === false || value === "false") return false;
+    return fallback;
+};
+
+const parseAndNormalizeChapters = (rawInput, maxDuration = 0) => {
+    let list = rawInput;
+    if (typeof rawInput === "string") {
+        const trimmed = rawInput.trim();
+        if (!trimmed) return [];
+        try {
+            list = JSON.parse(trimmed);
+        } catch {
+            return [];
+        }
+    }
+    if (!Array.isArray(list)) return [];
+
+    const hasMaxDuration = Number.isFinite(Number(maxDuration)) && Number(maxDuration) > 0;
+    const durLimit = Number(maxDuration);
+    const seenStarts = new Set();
+    const normalized = [];
+
+    for (const item of list) {
+        const title = String(item?.title ?? "").trim().slice(0, 100);
+        const rawStart = Number(item?.startSec);
+        if (!title || !Number.isFinite(rawStart) || rawStart < 0) continue;
+        const startSec = Math.floor(rawStart);
+        if (hasMaxDuration && startSec >= durLimit) continue;
+        if (seenStarts.has(startSec)) continue;
+        seenStarts.add(startSec);
+        normalized.push({ title, startSec });
+    }
+
+    normalized.sort((a, b) => a.startSec - b.startSec);
+    return normalized.slice(0, 50);
 };
 
 const parseVttTimeToSeconds = (value) => {
@@ -153,7 +194,7 @@ const loadStoryboardCues = async (vttUrl) => {
 // Upload Video on App
 const UploadVideo = asyncHandler(async (req, res) => {
     // Get data from body
-    const { title, description, isPublished } = req.body;
+    const { title, description, isPublished, chaptersEnabled, chapters } = req.body;
     
     // Validation 
     if (!title || !description) {
@@ -180,13 +221,12 @@ const UploadVideo = asyncHandler(async (req, res) => {
     // Validation check for successful upload
     if (!videoFileUrl) throw new ApiError(400, "Failed to upload video!");
 
-    // Get duration from cloudinary response
     const Duration = VideoFile?.duration;
-
-    // Get owner from authenticated user
     const user = req.user._id;
+    const parsedChaptersEnabled = parseOptionalBoolean(chaptersEnabled, false);
+    const normalizedChapters = parseAndNormalizeChapters(chapters, Duration || 0);
+    const resolvedPublished = parseOptionalBoolean(isPublished, true);
 
-    // Create video in database
     const storyboardEnabled = isStoryboardEnabled();
     const VideoData = await Video.create({
         title,
@@ -194,13 +234,15 @@ const UploadVideo = asyncHandler(async (req, res) => {
         videoFile: videoFileUrl,
         thumbnail: thumbnailUrl || "",
         duration: Duration || 0,
-        isPublished: isPublished || true,
+        isPublished: resolvedPublished,
         owner: user,
         views: 0,
         storyboardStatus: storyboardEnabled ? "processing" : "none",
         storyboardIntervalSec: 5,
         storyboardThumbWidth: 160,
         storyboardThumbHeight: 90,
+        chaptersEnabled: parsedChaptersEnabled,
+        chapters: normalizedChapters,
     });
 
     if (storyboardEnabled) {
@@ -263,6 +305,8 @@ const getVideobyId = asyncHandler(async (req, res) => {
                 duration: 1,
                 views: 1,
                 isPublished: 1,
+                chaptersEnabled: 1,
+                chapters: 1,
                 storyboardStatus: 1,
                 storyboardSpriteUrl: 1,
                 storyboardVttUrl: 1,
@@ -330,11 +374,12 @@ const UpdateVideo = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Invalid Video ID!");
     }
 
-    const { description, title } = req.body;
+    const { description, title, isPublished, chaptersEnabled, chapters } = req.body;
+    const trimmedTitle = String(title ?? "").trim();
 
-    if (!description || !title) {
+    if (!trimmedTitle) {
         if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
-        throw new ApiError(400, "Title and description are required!");
+        throw new ApiError(400, "Title is required!");
     }
 
     const video = await Video.findById(VideoID);
@@ -350,9 +395,21 @@ const UpdateVideo = asyncHandler(async (req, res) => {
 
     const previousThumbnail = video.thumbnail;
     let updatedFields = {
-        title: title,
-        description: description
+        title: trimmedTitle,
+        description: String(description ?? "").trim(),
     };
+
+    if (isPublished !== undefined) {
+        updatedFields.isPublished = parseOptionalBoolean(isPublished, video.isPublished);
+    }
+
+    if (chaptersEnabled !== undefined) {
+        updatedFields.chaptersEnabled = parseOptionalBoolean(chaptersEnabled, Boolean(video.chaptersEnabled));
+    }
+
+    if (chapters !== undefined) {
+        updatedFields.chapters = parseAndNormalizeChapters(chapters, video.duration || 0);
+    }
 
     if (req.file?.path) {
         const thumbnailLocalPath = req.file.path;
@@ -521,6 +578,8 @@ const getAllVideos = asyncHandler(async(req,res)=>{
                 duration: 1,
                 views: 1,
                 isPublished: 1,
+                chaptersEnabled: 1,
+                chapters: 1,
                 storyboardStatus: 1,
                 storyboardSpriteUrl: 1,
                 storyboardVttUrl: 1,
@@ -593,6 +652,8 @@ const getUserVideos = asyncHandler(async(req,res)=>{
                 duration: 1,
                 views: 1,
                 isPublished: 1,
+                chaptersEnabled: 1,
+                chapters: 1,
                 storyboardStatus: 1,
                 storyboardSpriteUrl: 1,
                 storyboardVttUrl: 1,

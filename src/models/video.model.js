@@ -58,7 +58,26 @@ const videoSchema= new Schema({
     storyboardThumbHeight: {
         type: Number,
         default: 90,
-    }
+    },
+    chaptersEnabled: {
+        type: Boolean,
+        default: false,
+    },
+    chapters: [
+        {
+            title: {
+                type: String,
+                trim: true,
+                maxlength: 100,
+                required: true,
+            },
+            startSec: {
+                type: Number,
+                min: 0,
+                required: true,
+            },
+        },
+    ],
 },{timestamps:true})
 
 //mongooseAgrregatorPaginate it helps to provide video or any field in a page format to load more 
