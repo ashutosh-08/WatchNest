@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 const NOTO_EMOJI_MAP = {
   '😀': '1f600',
   '😂': '1f602',
+  '😮': '1f62e',
   '😍': '1f60d',
   '🔥': '1f525',
   '👏': '1f44f',
@@ -21,7 +22,7 @@ const NOTO_EMOJI_MAP = {
 const EMOJI_KEYS = Object.keys(NOTO_EMOJI_MAP).sort((a, b) => b.length - a.length);
 const EMOJI_REGEX = new RegExp(`(${EMOJI_KEYS.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g');
 
-export const CURATED_EMOJIS = ['😀', '😂', '😍', '🔥', '👏', '👍', '❤️', '🎉', '😎', '🤩', '🙌', '💯', '🤯', '🚀'];
+export const CURATED_EMOJIS = ['😀', '😂', '😮', '😍', '🔥', '👏', '👍', '❤️', '🎉', '😎', '🤩', '🙌', '💯', '🤯', '🚀'];
 
 export function AnimatedEmoji({ emoji, size = 20, className = '' }) {
   const [failed, setFailed] = useState(false);

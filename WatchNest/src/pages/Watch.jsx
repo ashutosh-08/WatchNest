@@ -5,6 +5,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AnimatedEmoji, AnimatedEmojiText, CURATED_EMOJIS } from '../components/AnimatedEmoji'
 import HoverVideoPreview from '../components/HoverVideoPreview'
 import MostReplayedHeatmap from '../components/MostReplayedHeatmap'
+import TimelineOverlay from '../components/TimelineOverlay'
+import TimelineInteractionBar from '../components/TimelineInteractionBar'
 import { videoService, commentService, subscriptionService, likeService, playlistService } from '../services/api.service'
 import api from '../utils/api'
 import { timeToBucket } from '../utils/heatmap'
@@ -511,6 +513,15 @@ export default function Watch(){
   const [creatingPlaylist, setCreatingPlaylist] = useState(false)
   const [storyboard, setStoryboard] = useState(null)
   const [heatmapData, setHeatmapData] = useState(null)
+  const [timelineReactions, setTimelineReactions] = useState([])
+  const [localBurst, setLocalBurst] = useState(null)
+  const [overlayEnabled, setOverlayEnabled] = useState(() => {
+    try {
+      return window.localStorage.getItem('wn_timeline_overlay_enabled') !== 'false'
+    } catch {
+      return true
+    }
+  })
   const [comments, setComments] = useState([])
   const [loading,setLoading]=useState(true)
   const [fetchError, setFetchError] = useState('')
@@ -629,6 +640,8 @@ export default function Watch(){
       setOwnerSubscribersCount(0)
       setStoryboard(null)
       setHeatmapData(null)
+      setTimelineReactions([])
+      setLocalBurst(null)
       setComments([])
       try{
         const videoRes = await videoService.getVideoById(id)
@@ -694,6 +707,18 @@ export default function Watch(){
           .catch(() => {
             if (!isActive) return
             setHeatmapData(null)
+          })
+
+        videoService
+          .getVideoTimelineEvents(id)
+          .then((timelineRes) => {
+            if (!isActive) return
+            const payload = timelineRes?.data?.data || {}
+            setTimelineReactions(Array.isArray(payload.reactions) ? payload.reactions : [])
+          })
+          .catch(() => {
+            if (!isActive) return
+            setTimelineReactions([])
           })
       }catch(err){
         if (!isActive) return
@@ -1122,6 +1147,53 @@ export default function Watch(){
   }, [isTheaterMode])
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem('wn_timeline_overlay_enabled', String(overlayEnabled))
+    } catch {
+      void 0
+    }
+  }, [overlayEnabled])
+
+  const handleToggleOverlay = useCallback(() => {
+    setOverlayEnabled((prev) => !prev)
+  }, [])
+
+  const handleRequireTimelineAuth = useCallback(() => {
+    toast.info('Sign in to react on the timeline')
+  }, [toast])
+
+  const handleStampReaction = useCallback(
+    async (emoji, timestampSec) => {
+      if (!id) return
+      const tempId = `local-r-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      setLocalBurst({ id: tempId, emoji, nonce: Date.now() })
+      try {
+        const res = await videoService.createVideoTimelineEvent(id, {
+          emoji,
+          timestampSec,
+        })
+        const created = res?.data?.data
+        if (created?._id) {
+          setLocalBurst({
+            id: tempId,
+            dedupeIds: [created._id],
+            suppressSpawn: true,
+            nonce: Date.now(),
+          })
+          setTimelineReactions((prev) =>
+            [...prev, created].sort(
+              (a, b) => Number(a.timestampSec || 0) - Number(b.timestampSec || 0)
+            )
+          )
+        }
+      } catch (err) {
+        toast.error(err?.response?.data?.message || 'Could not save reaction.')
+      }
+    },
+    [id, toast]
+  )
+
+  useEffect(() => {
     const handleTheaterShortcut = (e) => {
       if (e.key?.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target
@@ -1542,12 +1614,30 @@ export default function Watch(){
             durationSec={Number(video?.duration) || 0}
             onFirstPlay={handleFirstPlay}
           />
+          <TimelineOverlay
+            containerRef={playerWrapperRef}
+            videoId={id}
+            reactions={timelineReactions}
+            duration={Number(video?.duration) || 0}
+            overlayEnabled={overlayEnabled}
+            localBurst={localBurst}
+          />
         </div>
         <MostReplayedHeatmap
           containerRef={playerWrapperRef}
           heatmapData={heatmapData}
           duration={Number(video?.duration) || 0}
           active={Boolean(video?._id)}
+        />
+        <TimelineInteractionBar
+          playerWrapperRef={playerWrapperRef}
+          videoId={id}
+          isAuthenticated={isAuthenticated}
+          totalCount={timelineReactions.length}
+          overlayEnabled={overlayEnabled}
+          onToggleOverlay={handleToggleOverlay}
+          onStampReaction={handleStampReaction}
+          onRequireAuth={handleRequireTimelineAuth}
         />
         {import.meta.env.DEV && (
           <p className="relative z-10 text-xs text-white/55 mt-2">

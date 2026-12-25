@@ -10,6 +10,7 @@ Sequential decision records for major features and architectural trade-offs in W
 | :--- | :--- | :--- | :--- |
 | [ADR-0001](0001-subscriptions-feed-and-resume-progress.md) | Subscriptions Feed & Client-Side Resume Progress Tracking | Accepted | December 2026 |
 | [ADR-0002](0002-most-replayed-heatmap.md) | Most Replayed Heatmap | Accepted | December 2026 |
+| [ADR-0003](0003-timeline-reactions-and-danmaku.md) | Live Timeline Emoji Reactions (Danmaku Removed) | Accepted | December 2026 |
 
 ---
 

@@ -245,3 +245,37 @@ html,
 .wn-no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+@keyframes wn-reaction-float-kf {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.55);
+    opacity: 0;
+  }
+  12% {
+    transform: translate3d(var(--wn-sway-a, -8px), -18px, 0) scale(1.12);
+    opacity: 1;
+  }
+  45% {
+    transform: translate3d(var(--wn-sway-b, 10px), -95px, 0) scale(1);
+    opacity: 1;
+  }
+  75% {
+    transform: translate3d(var(--wn-sway-a, -6px), -165px, 0) scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(var(--wn-sway-b, 8px), -220px, 0) scale(0.86);
+    opacity: 0;
+  }
+}
+
+.wn-reaction-float {
+  animation: wn-reaction-float-kf 2200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wn-reaction-float {
+    animation: none !important;
+  }
+}

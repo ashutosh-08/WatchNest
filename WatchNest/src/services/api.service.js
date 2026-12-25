@@ -45,6 +45,12 @@ export const videoService = {
 
   recordVideoHeatmap: (videoId, intervals) =>
     api.post(`/videos/${videoId}/heatmap`, { intervals }),
+
+  getVideoTimelineEvents: (videoId) =>
+    api.get(`/videos/${videoId}/timeline-events`),
+
+  createVideoTimelineEvent: (videoId, payload) =>
+    api.post(`/videos/${videoId}/timeline-events`, payload),
 };
 
 // Comment Service

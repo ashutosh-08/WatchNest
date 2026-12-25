@@ -14,6 +14,8 @@ import {
     retryVideoStoryboard,
     getVideoHeatmap,
     recordVideoHeatmap,
+    getVideoTimelineEvents,
+    createVideoTimelineEvent,
 } from "../controllers/video.controller.js";
 
 const router = Router();
@@ -43,6 +45,9 @@ router.route("/:VideoID/storyboard/retry").post(verifyJWT, retryVideoStoryboard)
 router.route("/:VideoID/heatmap")
     .get(optionalVerifyJWT, getVideoHeatmap)
     .post(optionalVerifyJWT, recordVideoHeatmap);
+router.route("/:VideoID/timeline-events")
+    .get(optionalVerifyJWT, getVideoTimelineEvents)
+    .post(verifyJWT, createVideoTimelineEvent);
 
 router.route("/:VideoID").get(optionalVerifyJWT, getVideobyId);
 

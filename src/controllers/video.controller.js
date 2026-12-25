@@ -5,6 +5,7 @@ import { Comment } from "../models/comment.model.js";
 import { Playlist } from "../models/playlist.model.js";
 import { User } from "../models/user.model.js";
 import { VideoHeatmap } from "../models/videoHeatmap.model.js";
+import { VideoTimelineEvent } from "../models/videoTimelineEvent.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -402,6 +403,7 @@ const deleteVideo = asyncHandler(async (req, res) => {
         Playlist.updateMany({ videos: VideoID }, { $pull: { videos: VideoID } }),
         User.updateMany({ watchHistory: VideoID }, { $pull: { watchHistory: VideoID } }),
         VideoHeatmap.deleteOne({ video: VideoID }),
+        VideoTimelineEvent.deleteMany({ video: VideoID }),
     ]);
 
     const cleanupTargets = [
@@ -872,6 +874,96 @@ const recordVideoHeatmap = asyncHandler(async (req, res) => {
     );
 });
 
+const ALLOWED_TIMELINE_EMOJIS = new Set(["🔥", "😂", "😮", "👏", "❤️", "🤯"]);
+
+const getVideoTimelineEvents = asyncHandler(async (req, res) => {
+    const VideoID = getValidatedVideoId(req.params.VideoID);
+
+    const video = await Video.findById(VideoID).select("owner isPublished");
+    if (!video) throw new ApiError(404, "Video not found!");
+
+    if (video.isPublished === false) {
+        const isOwner = req.user?._id && video.owner?.toString() === req.user._id.toString();
+        if (!isOwner) {
+            throw new ApiError(404, "Video not found or is private");
+        }
+    }
+
+    const reactions = await VideoTimelineEvent.find({
+        video: VideoID,
+        emoji: { $ne: "" },
+    })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .select("timestampSec emoji user createdAt")
+        .lean();
+
+    reactions.sort((a, b) => Number(a.timestampSec || 0) - Number(b.timestampSec || 0));
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            { reactions },
+            "Timeline reactions fetched successfully"
+        )
+    );
+});
+
+const createVideoTimelineEvent = asyncHandler(async (req, res) => {
+    const VideoID = getValidatedVideoId(req.params.VideoID);
+
+    const video = await Video.findById(VideoID).select("owner isPublished");
+    if (!video) throw new ApiError(404, "Video not found!");
+
+    if (video.isPublished === false) {
+        const isOwner = req.user?._id && video.owner?.toString() === req.user._id.toString();
+        if (!isOwner) {
+            throw new ApiError(404, "Video not found or is private");
+        }
+    }
+
+    const rawTimestamp = Number(req.body?.timestampSec);
+    if (!Number.isFinite(rawTimestamp)) {
+        throw new ApiError(400, "Valid timestampSec is required");
+    }
+    const timestampSec = Math.max(0, Number(rawTimestamp.toFixed(2)));
+
+    const emoji = String(req.body?.emoji || "").trim();
+    if (!ALLOWED_TIMELINE_EMOJIS.has(emoji)) {
+        throw new ApiError(400, "Invalid reaction emoji");
+    }
+
+    const [latestEvent, userEventCount] = await Promise.all([
+        VideoTimelineEvent.findOne({ video: VideoID, user: req.user._id })
+            .sort({ createdAt: -1 })
+            .select("createdAt")
+            .lean(),
+        VideoTimelineEvent.countDocuments({ video: VideoID, user: req.user._id }),
+    ]);
+
+    if (latestEvent?.createdAt) {
+        const elapsedMs = Date.now() - new Date(latestEvent.createdAt).getTime();
+        if (elapsedMs < 3000) {
+            throw new ApiError(429, "Slow down — wait a moment before reacting again");
+        }
+    }
+
+    if (userEventCount >= 20) {
+        throw new ApiError(429, "You have reached the reaction limit for this video");
+    }
+
+    const created = await VideoTimelineEvent.create({
+        video: VideoID,
+        user: req.user._id,
+        timestampSec,
+        emoji,
+    });
+
+    return res.status(201).json(
+        new ApiResponse(201, created, "Timeline reaction created successfully")
+    );
+});
+
 export {
     UploadVideo,
     getVideobyId,
@@ -885,4 +977,6 @@ export {
     retryVideoStoryboard,
     getVideoHeatmap,
     recordVideoHeatmap,
+    getVideoTimelineEvents,
+    createVideoTimelineEvent,
 }
