@@ -1059,6 +1059,64 @@ const createVideoTimelineEvent = asyncHandler(async (req, res) => {
     );
 });
 
+const getSearchSuggestions = asyncHandler(async (req, res) => {
+    const rawQuery = String(req.query?.q || "").trim().slice(0, 100);
+    if (!rawQuery) {
+        return res
+            .status(200)
+            .json(new ApiResponse(200, { videos: [], channels: [] }, "Search suggestions fetched"));
+    }
+
+    const escaped = rawQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, "i");
+
+    const [rawVideos, rawChannels] = await Promise.all([
+        Video.find({
+            isPublished: { $ne: false },
+            $or: [{ title: regex }, { description: regex }],
+        })
+            .sort({ views: -1, createdAt: -1 })
+            .limit(6)
+            .select("_id title thumbnail duration views owner")
+            .populate("owner", "username fullName avatar")
+            .lean(),
+        User.find({
+            $or: [{ username: regex }, { fullName: regex }],
+        })
+            .sort({ createdAt: 1 })
+            .limit(3)
+            .select("_id username fullName avatar")
+            .lean(),
+    ]);
+
+    const videos = rawVideos.map((v) => ({
+        _id: v._id,
+        title: v.title || "",
+        thumbnail: mediaUrl(v.thumbnail),
+        duration: Number(v.duration) || 0,
+        views: Number(v.views) || 0,
+        owner: v.owner
+            ? {
+                  _id: v.owner._id,
+                  username: v.owner.username || "",
+                  fullName: v.owner.fullName || "",
+                  avatar: mediaUrl(v.owner.avatar),
+              }
+            : null,
+    }));
+
+    const channels = rawChannels.map((c) => ({
+        _id: c._id,
+        username: c.username || "",
+        fullName: c.fullName || "",
+        avatar: mediaUrl(c.avatar),
+    }));
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, { videos, channels }, "Search suggestions fetched"));
+});
+
 export {
     UploadVideo,
     getVideobyId,
@@ -1074,4 +1132,5 @@ export {
     recordVideoHeatmap,
     getVideoTimelineEvents,
     createVideoTimelineEvent,
+    getSearchSuggestions,
 }

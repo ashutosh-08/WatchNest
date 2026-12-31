@@ -16,6 +16,7 @@ import {
     recordVideoHeatmap,
     getVideoTimelineEvents,
     createVideoTimelineEvent,
+    getSearchSuggestions,
 } from "../controllers/video.controller.js";
 
 const router = Router();
@@ -40,6 +41,7 @@ router.route("/upload").post(verifyJWT,
 
 // Get user's own videos (requires auth)
 router.route("/my-videos").get(verifyJWT, getUserVideos);
+router.route("/suggestions").get(getSearchSuggestions);
 router.route("/:VideoID/storyboard").get(optionalVerifyJWT, getVideoStoryboard);
 router.route("/:VideoID/storyboard/retry").post(verifyJWT, retryVideoStoryboard);
 router.route("/:VideoID/heatmap")

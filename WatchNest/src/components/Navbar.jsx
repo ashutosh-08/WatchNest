@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import SearchBar from './SearchBar'
 
 const PROTECTED_PREFIXES = ['/upload', '/profile', '/history', '/playlists', '/settings']
 
@@ -11,11 +12,9 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
   const { pathname } = useLocation()
   const toast = useToast()
   const { user, logout, isAuthenticated } = useAuth()
-  const [searchQuery, setSearchQuery] = useState('')
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const searchInputRef = useRef(null)
   const userMenuRef = useRef(null)
 
   const closeUserMenu = () => {
@@ -26,27 +25,6 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
   useEffect(() => {
     closeUserMenu()
   }, [pathname])
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
-      const target = e.target
-      const tag = target?.tagName
-      if (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        target?.isContentEditable
-      ) {
-        return
-      }
-      e.preventDefault()
-      searchInputRef.current?.focus()
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   useEffect(() => {
     if (!showUserMenu) return undefined
@@ -79,15 +57,6 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
         .join('') || 'U'
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='100%' height='100%' fill='#1C2128'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' font-size='24' font-family='Arial, sans-serif' fill='#00F0FF'>${initials}</text></svg>`
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
-  }
-
-  const handleSearch = (e) => {
-    e.preventDefault()
-    if (searchQuery.trim()) {
-      navigate(`/search?q=${encodeURIComponent(searchQuery.trim())}`)
-      setSearchQuery('')
-      searchInputRef.current?.blur()
-    }
   }
 
   const handleConfirmSignOut = async () => {
@@ -137,44 +106,7 @@ export default function Navbar({ onToggleSidebar, showSidebarToggle = true }) {
             </button>
           </div>
 
-          <form onSubmit={handleSearch} className="flex-1 max-w-md">
-            <div className="relative">
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search videos, channels..."
-                className="w-full pl-4 pr-16 py-2 border border-white/15 bg-[#12161C]/90 text-white rounded-full focus:outline-none focus:ring-2 focus:ring-[#00F0FF] text-sm placeholder:text-white/45"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('')
-                    searchInputRef.current?.focus()
-                  }}
-                  className="absolute right-9 top-1/2 -translate-y-1/2 text-white/55 hover:text-white text-xs px-1"
-                  aria-label="Clear search"
-                >
-                  ✕
-                </button>
-              ) : (
-                <span className="hidden sm:inline-flex items-center justify-center absolute right-9 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-white/45 border border-white/15 rounded">
-                  /
-                </span>
-              )}
-              <button
-                type="submit"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/55 hover:text-[#00F0FF]"
-                aria-label="Search"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-              </button>
-            </div>
-          </form>
+          <SearchBar />
 
           <div className="flex items-center gap-2.5">
             {isAuthenticated ? (

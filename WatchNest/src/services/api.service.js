@@ -34,6 +34,9 @@ export const videoService = {
   searchVideos: (query, page = 1) =>
     api.get('/videos', { params: { query, page } }),
 
+  getSearchSuggestions: (query, { signal } = {}) =>
+    api.get('/videos/suggestions', { params: { q: query }, signal }),
+
   getVideoStoryboard: (videoId) =>
     api.get(`/videos/${videoId}/storyboard`),
 

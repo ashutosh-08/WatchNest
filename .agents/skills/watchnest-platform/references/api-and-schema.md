@@ -42,6 +42,7 @@ Database name: `videotube` (`src/constants.js`).
 - `GET /videos/` — `getAllVideos` (query: `page`, `limit`, `sortBy`, `sortType`, `query`, `userId`)
 - `POST /videos/upload` — `verifyJWT`, `upload.fields([videoFile, thumbnail])` -> `UploadVideo`
 - `GET /videos/my-videos` — `verifyJWT` -> `getUserVideos`
+- `GET /videos/suggestions` — `getSearchSuggestions` (query: `q`; returns `{ videos, channels }` up to 6 published videos + 3 channels with HTTPS-normalized media)
 - `GET /videos/:VideoID/storyboard` — `optionalVerifyJWT` -> `getVideoStoryboard` (owner-only if `isPublished: false`)
 - `POST /videos/:VideoID/storyboard/retry` — `verifyJWT` -> `retryVideoStoryboard`
 - `GET /videos/:VideoID/heatmap` — `optionalVerifyJWT` -> `getVideoHeatmap` (100 smoothed normalized buckets `0..1`, `peakBucket`, `peakRatio`, `hasData`; owner-only if `isPublished: false`)
