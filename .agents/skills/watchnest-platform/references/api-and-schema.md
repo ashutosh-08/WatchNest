@@ -9,12 +9,12 @@ Database name: `videotube` (`src/constants.js`).
 
 | Model | File | Key Fields & Types | Refs |
 | :--- | :--- | :--- | :--- |
-| `User` | `src/models/user.model.js` | `username` (String, unique, lower), `email` (String, unique, lower), `fullName` (String), `avatar` (String), `coverImage` (String), `watchHistory` (ObjectId[]), `password` (String, bcrypt pre-save), `refreshToken` (String) | `watchHistory[]` -> `Video` |
+| `User` | `src/models/user.model.js` | `username` (String, unique, lower), `email` (String, unique, lower), `fullName` (String), `avatar` (String), `coverImage` (String), `watchHistory` (ObjectId[]), `watchHistoryTimestamps` (`[{ video, watchedAt }]`), `password` (String, bcrypt pre-save), `refreshToken` (String) | `watchHistory[]` -> `Video` |
 | `Video` | `src/models/video.model.js` | `videoFile` (String), `thumbnail` (String), `title` (String), `description` (String), `duration` (Number), `views` (Number, default 0), `isPublished` (Boolean, default true), `owner` (ObjectId), `chaptersEnabled` (Boolean, default false), `chapters` (`[{ title, startSec }]`), `storyboardStatus` (`none\|processing\|ready\|failed`), `storyboardSpriteUrl` (String), `storyboardVttUrl` (String), `storyboardIntervalSec` (Number, 5), `storyboardThumbWidth` (Number, 160), `storyboardThumbHeight` (Number, 90) | `owner` -> `User` |
 | `Comment` | `src/models/comment.model.js` | `content` (String), `video` (ObjectId), `owner` (ObjectId) | `video` -> `Video`, `owner` -> `User` |
 | `Subscription` | `src/models/subsciption.models.js` | `subscriber` (ObjectId), `channel` (ObjectId) | `subscriber` -> `User`, `channel` -> `User` |
 | `Like` | `src/models/like.model.js` | `comment` (ObjectId), `video` (ObjectId), `likedBy` (ObjectId), `tweet` (ObjectId); partial unique indexes on `{ video, likedBy }` & `{ comment, likedBy }` | `Comment`, `Video`, `User`, `Tweet` |
-| `Playlist` | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId) | `videos[]` -> `Video`, `creator` -> `User` |
+| `Playlist` | `src/models/playlist.model.js` | `name` (String), `description` (String), `videos` (ObjectId[]), `creator` (ObjectId), `isSystem` (Boolean), `type` (`custom\|watch-later`); partial unique index `{ creator, type }` for `watch-later` | `videos[]` -> `Video`, `creator` -> `User` |
 | `VideoHeatmap` | `src/models/videoHeatmap.model.js` | `video` (ObjectId, unique, indexed), `buckets` (Number[100], default zeros), `totalSessions` (Number, default 0) | `video` -> `Video` |
 | `VideoTimelineEvent` | `src/models/videoTimelineEvent.model.js` | `video` (ObjectId, indexed), `user` (ObjectId), `timestampSec` (Number, min 0), `emoji` (String, required); index `{ video, timestampSec }` | `video` -> `Video`, `user` -> `User` |
 | `Tweet` *(unmounted)* | `src/models/tweet.model.js` | `content` (String), `owner` (ObjectId) | `owner` -> `User` |
@@ -34,7 +34,8 @@ Database name: `videotube` (`src/constants.js`).
 - `PATCH /users/update-avatar` — `verifyJWT`, `upload.single("avatar")` -> `UpdateUserAvatar`
 - `PATCH /users/update-cover-image` — `verifyJWT`, `upload.single("coverImage")` -> `UpdateUserCover`
 - `GET /users/c/:username` — `optionalVerifyJWT` -> `getUserChannelProfile` (returns `isSubscribed: false` for guests; `404` if missing; includes `videosCount`; sorts by `videosCount`/`subscribersCount`/`createdAt` to pick the canonical account if duplicate usernames exist)
-- `GET /users/watch-history` — `verifyJWT` -> `getUserWatchHistory`
+- `GET /users/watch-history`, `GET /users/history` — `verifyJWT` -> `getUserWatchHistory` (ordered most-recent-first with `watchedAt` + populated video/owner)
+- `DELETE /users/history/:videoId` — `verifyJWT` -> `removeFromWatchHistory`
 - `DELETE /users/history` — `verifyJWT` -> `clearWatchHistory`
 
 ### `/videos` (`src/routes/video.routes.js` -> `src/controllers/video.controller.js`)
@@ -72,12 +73,14 @@ Database name: `videotube` (`src/constants.js`).
 
 ### `/playlists` (`src/routes/playlist.routes.js` -> `src/controllers/playlist.controller.js`)
 - `POST /playlists/` — `verifyJWT` -> `createPlaylist`
-- `GET /playlists/user/:userId` — `getUserPlaylists` (sorted `createdAt: -1`, includes `videosCount` & `coverThumbnail`)
+- `GET /playlists/my` — `verifyJWT` -> `getMyPlaylists` (auto-provisions Watch Later & pins it first)
+- `POST /playlists/watch-later/toggle/:videoId` — `verifyJWT` -> `toggleWatchLater` (`{ saved, playlistId }`)
+- `GET /playlists/user/:userId` — `optionalVerifyJWT` -> `getUserPlaylists` (pins Watch Later for owner; hides system playlists from guests)
 - `PATCH /playlists/add/:videoId/:playlistId` — `verifyJWT` + creator check -> `addVideoToPlaylist` (`$addToSet`)
 - `PATCH /playlists/remove/:videoId/:playlistId` — `verifyJWT` + creator check -> `removeVideoFromPlaylist` (`$pull`)
-- `GET /playlists/:playlistId` — `getPlaylistById` (populated published `videos` + `creator`)
-- `PATCH /playlists/:playlistId` — `verifyJWT` + creator check -> `updatePlaylist`
-- `DELETE /playlists/:playlistId` — `verifyJWT` + creator check -> `deletePlaylist`
+- `GET /playlists/:playlistId` — `optionalVerifyJWT` -> `getPlaylistById` (ordered published `videos` + `creator`; private if `isSystem: true`)
+- `PATCH /playlists/:playlistId` — `verifyJWT` + creator check -> `updatePlaylist` (`403` on system playlists)
+- `DELETE /playlists/:playlistId` — `verifyJWT` + creator check -> `deletePlaylist` (`403` on system playlists)
 
 ---
 
@@ -88,7 +91,7 @@ Database name: `videotube` (`src/constants.js`).
 | `utils/api.js` | Axios instance (`VITE_API_BASE` or `http://localhost:8000`, `withCredentials: true`, Bearer token interceptor) |
 | `services/api.service.js` | `userService` (`getChannelProfile`, `updateAccountDetails`, `changePassword`, `updateAvatar`, `updateCoverImage`, `clearWatchHistory`), `videoService`, `commentService`, `subscriptionService`, `likeService`, `playlistService` |
 | `context/AuthContext.jsx` | `AuthProvider`, `useAuth()`, `/users/current-user` bootstrap |
-| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/subscriptions`, `/login`, `/register`; Protected: `/upload`, `/profile`, `/settings`; Fallback: `* -> /` |
+| `App.jsx` | Public: `/`, `/watch/:id`, `/search`, `/playlist/:id`, `/channel/:username`, `/subscriptions`, `/login`, `/register`; Protected: `/upload`, `/profile`, `/history`, `/playlists`, `/settings`; Fallback: `* -> /` |
 | `pages/Watch.jsx` | `StoryboardVideoPlayer` (Plyr + fullscreen `createPortal` `#xywh` sprite preview) |
 
 ---

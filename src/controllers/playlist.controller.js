@@ -28,6 +28,100 @@ const requireOwnedPlaylist = async (playlistId, userId) => {
     return playlist;
 };
 
+const ensureWatchLaterPlaylist = async (userId) => {
+    const creatorId = new mongoose.Types.ObjectId(userId);
+    try {
+        return await Playlist.findOneAndUpdate(
+            { creator: creatorId, type: "watch-later" },
+            {
+                $setOnInsert: {
+                    name: "Watch Later",
+                    description: "Videos saved to watch later",
+                    creator: creatorId,
+                    isSystem: true,
+                    type: "watch-later",
+                    videos: [],
+                },
+            },
+            { upsert: true, new: true }
+        );
+    } catch (err) {
+        if (err?.code === 11000) {
+            return await Playlist.findOne({ creator: creatorId, type: "watch-later" });
+        }
+        throw err;
+    }
+};
+
+const aggregatePlaylistsForUser = async (userId, includeSystem = false) => {
+    const match = {
+        creator: new mongoose.Types.ObjectId(userId),
+    };
+    if (!includeSystem) {
+        match.isSystem = { $ne: true };
+    }
+
+    const playlists = await Playlist.aggregate([
+        { $match: match },
+        { $sort: { isSystem: -1, createdAt: -1 } },
+        {
+            $lookup: {
+                from: "videos",
+                let: { videoIds: "$videos" },
+                pipeline: [
+                    {
+                        $match: {
+                            $expr: { $in: ["$_id", "$$videoIds"] },
+                            isPublished: { $ne: false },
+                        },
+                    },
+                    {
+                        $addFields: {
+                            orderIndex: { $indexOfArray: ["$$videoIds", "$_id"] },
+                        },
+                    },
+                    { $sort: { orderIndex: 1 } },
+                    {
+                        $project: {
+                            _id: 1,
+                            thumbnail: 1,
+                        },
+                    },
+                ],
+                as: "publishedVideos",
+            },
+        },
+        {
+            $project: {
+                _id: 1,
+                name: 1,
+                description: 1,
+                creator: 1,
+                isSystem: { $ifNull: ["$isSystem", false] },
+                type: { $ifNull: ["$type", "custom"] },
+                createdAt: 1,
+                updatedAt: 1,
+                videos: {
+                    $map: {
+                        input: "$publishedVideos",
+                        as: "v",
+                        in: "$$v._id",
+                    },
+                },
+                videosCount: { $size: "$publishedVideos" },
+                coverThumbnail: {
+                    $ifNull: [{ $arrayElemAt: ["$publishedVideos.thumbnail", 0] }, ""],
+                },
+            },
+        },
+    ]);
+
+    return playlists.map((playlist) => ({
+        ...playlist,
+        coverThumbnail: toHttps(playlist.coverThumbnail),
+    }));
+};
+
 const normalizePlaylistVideo = (video) => ({
     ...video,
     videoFile: toHttps(video.videoFile),
@@ -53,70 +147,32 @@ const createPlaylist = asyncHandler(async (req, res) => {
         description: trimmedDescription,
         creator: req.user._id,
         videos: [],
+        isSystem: false,
+        type: "custom",
     });
 
     return res.status(201).json(new ApiResponse(201, playlist, "Playlist created successfully!"));
+});
+
+const getMyPlaylists = asyncHandler(async (req, res) => {
+    await ensureWatchLaterPlaylist(req.user._id);
+    const normalized = await aggregatePlaylistsForUser(req.user._id, true);
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, normalized, "User playlists fetched successfully!"));
 });
 
 const getUserPlaylists = asyncHandler(async (req, res) => {
     const { userId } = req.params;
     assertValidId(userId, "User");
 
-    const playlists = await Playlist.aggregate([
-        {
-            $match: {
-                creator: new mongoose.Types.ObjectId(userId),
-            },
-        },
-        { $sort: { createdAt: -1 } },
-        {
-            $lookup: {
-                from: "videos",
-                let: { videoIds: "$videos" },
-                pipeline: [
-                    {
-                        $match: {
-                            $expr: { $in: ["$_id", "$$videoIds"] },
-                            isPublished: { $ne: false },
-                        },
-                    },
-                    {
-                        $project: {
-                            _id: 1,
-                            thumbnail: 1,
-                        },
-                    },
-                ],
-                as: "publishedVideos",
-            },
-        },
-        {
-            $project: {
-                _id: 1,
-                name: 1,
-                description: 1,
-                creator: 1,
-                createdAt: 1,
-                updatedAt: 1,
-                videos: {
-                    $map: {
-                        input: "$publishedVideos",
-                        as: "v",
-                        in: "$$v._id",
-                    },
-                },
-                videosCount: { $size: "$publishedVideos" },
-                coverThumbnail: {
-                    $ifNull: [{ $arrayElemAt: ["$publishedVideos.thumbnail", 0] }, ""],
-                },
-            },
-        },
-    ]);
+    const isOwner = Boolean(req.user?._id && req.user._id.toString() === userId.toString());
+    if (isOwner) {
+        await ensureWatchLaterPlaylist(userId);
+    }
 
-    const normalized = playlists.map((playlist) => ({
-        ...playlist,
-        coverThumbnail: toHttps(playlist.coverThumbnail),
-    }));
+    const normalized = await aggregatePlaylistsForUser(userId, isOwner);
 
     return res
         .status(200)
@@ -169,6 +225,12 @@ const getPlaylistById = asyncHandler(async (req, res) => {
                         },
                     },
                     {
+                        $addFields: {
+                            orderIndex: { $indexOfArray: ["$$videoIds", "$_id"] },
+                        },
+                    },
+                    { $sort: { orderIndex: 1 } },
+                    {
                         $lookup: {
                             from: "users",
                             localField: "owner",
@@ -214,6 +276,8 @@ const getPlaylistById = asyncHandler(async (req, res) => {
                 _id: 1,
                 name: 1,
                 description: 1,
+                isSystem: { $ifNull: ["$isSystem", false] },
+                type: { $ifNull: ["$type", "custom"] },
                 createdAt: 1,
                 updatedAt: 1,
                 creator: "$creatorDetails",
@@ -227,6 +291,17 @@ const getPlaylistById = asyncHandler(async (req, res) => {
     }
 
     const playlist = result[0];
+    if (playlist.isSystem) {
+        const isOwner = Boolean(
+            req.user?._id &&
+                playlist.creator?._id &&
+                req.user._id.toString() === playlist.creator._id.toString()
+        );
+        if (!isOwner) {
+            throw new ApiError(403, "This playlist is private!");
+        }
+    }
+
     const normalized = {
         ...playlist,
         creator: playlist.creator
@@ -239,6 +314,42 @@ const getPlaylistById = asyncHandler(async (req, res) => {
     };
 
     return res.status(200).json(new ApiResponse(200, normalized, "Playlist fetched successfully!"));
+});
+
+const toggleWatchLater = asyncHandler(async (req, res) => {
+    const { videoId } = req.params;
+    assertValidId(videoId, "Video");
+
+    const video = await Video.findById(videoId).select("_id owner isPublished");
+    if (!video) {
+        throw new ApiError(404, "Video not found!");
+    }
+    if (video.isPublished === false && video.owner?.toString() !== req.user._id.toString()) {
+        throw new ApiError(404, "Video not found or is private");
+    }
+
+    const watchLater = await ensureWatchLaterPlaylist(req.user._id);
+    const alreadySaved = (watchLater.videos || []).some(
+        (id) => id.toString() === videoId.toString()
+    );
+
+    if (alreadySaved) {
+        await Playlist.findByIdAndUpdate(watchLater._id, {
+            $pull: { videos: videoId },
+        });
+    } else {
+        await Playlist.findByIdAndUpdate(watchLater._id, {
+            $addToSet: { videos: videoId },
+        });
+    }
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            { saved: !alreadySaved, playlistId: watchLater._id },
+            alreadySaved ? "Removed from Watch Later!" : "Saved to Watch Later!"
+        )
+    );
 });
 
 const addVideoToPlaylist = asyncHandler(async (req, res) => {
@@ -292,7 +403,10 @@ const updatePlaylist = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Playlist name is required!");
     }
 
-    await requireOwnedPlaylist(playlistId, req.user._id);
+    const existing = await requireOwnedPlaylist(playlistId, req.user._id);
+    if (existing.isSystem) {
+        throw new ApiError(403, "System playlists cannot be modified or deleted!");
+    }
 
     const updated = await Playlist.findByIdAndUpdate(
         playlistId,
@@ -308,7 +422,10 @@ const updatePlaylist = asyncHandler(async (req, res) => {
 
 const deletePlaylist = asyncHandler(async (req, res) => {
     const { playlistId } = req.params;
-    await requireOwnedPlaylist(playlistId, req.user._id);
+    const existing = await requireOwnedPlaylist(playlistId, req.user._id);
+    if (existing.isSystem) {
+        throw new ApiError(403, "System playlists cannot be modified or deleted!");
+    }
     await Playlist.findByIdAndDelete(playlistId);
 
     return res.status(200).json(new ApiResponse(200, {}, "Playlist deleted successfully!"));
@@ -316,8 +433,10 @@ const deletePlaylist = asyncHandler(async (req, res) => {
 
 export {
     createPlaylist,
+    getMyPlaylists,
     getUserPlaylists,
     getPlaylistById,
+    toggleWatchLater,
     addVideoToPlaylist,
     removeVideoFromPlaylist,
     updatePlaylist,

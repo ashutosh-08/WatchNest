@@ -24,6 +24,17 @@ const NAV_ITEMS = [
     ),
   },
   {
+    key: 'history',
+    label: 'History',
+    to: '/history',
+    auth: true,
+    icon: (
+      <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    ),
+  },
+  {
     key: 'liked',
     label: 'Liked Videos',
     to: '/profile?tab=liked',
@@ -37,7 +48,7 @@ const NAV_ITEMS = [
   {
     key: 'playlists',
     label: 'Playlists',
-    to: '/profile?tab=playlists',
+    to: '/playlists',
     auth: true,
     icon: (
       <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -92,8 +103,10 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
   const isActiveItem = (item) => {
     if (item.key === 'home') return pathname === '/';
     if (item.key === 'subscriptions') return pathname === '/subscriptions';
+    if (item.key === 'history') return pathname === '/history';
     if (item.key === 'liked') return pathname === '/profile' && currentTab === 'liked';
-    if (item.key === 'playlists') return pathname === '/profile' && currentTab === 'playlists';
+    if (item.key === 'playlists')
+      return pathname === '/playlists' || pathname.startsWith('/playlist/') || (pathname === '/profile' && currentTab === 'playlists');
     if (item.key === 'profile') return pathname === '/profile' && !currentTab;
     if (item.key === 'settings') return pathname === '/settings';
     return false;
@@ -111,8 +124,8 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
             to={item.to}
             className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium border transition ${
               active
-                ? 'bg-[#00F0FF]/12 text-[#00F0FF] border-[#00F0FF]/45'
-                : 'border-transparent text-white/75 hover:text-white hover:bg-white/[0.06]'
+                ? 'bg-white/[0.09] text-white border-white/15'
+                : 'border-transparent text-white/65 hover:text-white hover:bg-white/[0.05]'
             } ${isCompact ? 'justify-center px-2' : ''}`}
           >
             {item.icon}
@@ -129,7 +142,7 @@ export default function Sidebar({ collapsed, mobileOpen, onCloseMobile }) {
       {!isAuthenticated && (
         <Link
           to="/login"
-          className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold bg-[#39FF14] text-black hover:brightness-110 transition mt-3 ${
+          className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-white transition mt-3 ${
             isCompact ? 'justify-center px-2' : ''
           }`}
         >

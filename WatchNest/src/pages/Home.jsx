@@ -145,8 +145,8 @@ export default function Home() {
 
             <div className="relative z-10 h-full p-5 md:px-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-5">
               <div className="min-w-0 flex-1 flex flex-col justify-center">
-                <p className="inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-[#00F0FF]">
-                  <span className="w-2 h-2 rounded-full bg-[#39FF14] animate-pulse" />
+                <p className="inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-white/75">
+                  <span className="w-2 h-2 rounded-full bg-[#FF2E54] animate-pulse" />
                   Trending Premiere
                 </p>
                 <h1 className="font-sora text-xl md:text-2xl lg:text-3xl font-bold leading-snug mt-1.5 line-clamp-2 max-w-2xl">
@@ -157,7 +157,7 @@ export default function Home() {
                   {heroOwner.username ? (
                     <Link
                       to={`/channel/${heroOwner.username}`}
-                      className="inline-flex items-center gap-2 hover:text-[#00F0FF] transition"
+                      className="inline-flex items-center gap-2 hover:text-white transition"
                     >
                       <img
                         src={getAvatarSrc(heroOwner.avatar, heroOwnerName)}
@@ -189,14 +189,14 @@ export default function Home() {
                 <div className="mt-4 flex flex-wrap gap-3">
                   <Link
                     to={`/watch/${heroVideo._id}`}
-                    className="px-5 py-2 rounded-xl bg-[#39FF14] text-black text-sm font-semibold hover:brightness-110 transition"
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#FF2E54] text-white text-sm font-semibold hover:brightness-110 shadow-[0_8px_22px_rgba(255,46,84,0.28)] transition"
                   >
                     Play Now
                   </Link>
                   <button
                     type="button"
                     onClick={handleHeroWatchlist}
-                    className="px-4 py-2 rounded-xl bg-white/5 text-[#00F0FF] text-sm font-semibold border border-[#00F0FF]/40 hover:bg-[#00F0FF]/10 transition"
+                    className="px-4 py-2 rounded-full bg-white/[0.06] text-white/90 text-sm font-medium border border-white/12 hover:bg-white/[0.12] transition"
                   >
                     + Add to Watchlist
                   </button>
@@ -228,8 +228,8 @@ export default function Home() {
               onClick={() => setActiveFilter(filter)}
               className={`px-4 py-1.5 rounded-full text-sm font-medium border transition ${
                 activeFilter === filter
-                  ? 'bg-[#39FF14] text-black border-[#39FF14] font-semibold'
-                  : 'bg-[#12161C] text-white/80 border-white/10 hover:text-white hover:border-white/25'
+                  ? 'bg-white text-[#080A0C] border-white font-semibold'
+                  : 'bg-[#12161C] text-white/75 border-white/10 hover:text-white hover:border-white/25'
               }`}
             >
               {filter}

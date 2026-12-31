@@ -458,7 +458,15 @@ const deleteVideo = asyncHandler(async (req, res) => {
         Like.deleteMany(likeFilter),
         Comment.deleteMany({ video: VideoID }),
         Playlist.updateMany({ videos: VideoID }, { $pull: { videos: VideoID } }),
-        User.updateMany({ watchHistory: VideoID }, { $pull: { watchHistory: VideoID } }),
+        User.updateMany(
+            { watchHistory: VideoID },
+            {
+                $pull: {
+                    watchHistory: VideoID,
+                    watchHistoryTimestamps: { video: new mongoose.Types.ObjectId(VideoID) },
+                },
+            }
+        ),
         VideoHeatmap.deleteOne({ video: VideoID }),
         VideoTimelineEvent.deleteMany({ video: VideoID }),
     ]);
@@ -706,6 +714,32 @@ const incrementVideoViews = asyncHandler(async(req,res)=>{
         },
         { new: true }
     );
+
+    if (req.user?._id) {
+        const videoObjId = new mongoose.Types.ObjectId(VideoID);
+        await User.updateOne(
+            { _id: req.user._id },
+            {
+                $pull: {
+                    watchHistory: videoObjId,
+                    watchHistoryTimestamps: { video: videoObjId },
+                },
+            }
+        );
+        await User.updateOne(
+            { _id: req.user._id },
+            {
+                $push: {
+                    watchHistory: { $each: [videoObjId], $position: 0, $slice: 200 },
+                    watchHistoryTimestamps: {
+                        $each: [{ video: videoObjId, watchedAt: new Date() }],
+                        $position: 0,
+                        $slice: 200,
+                    },
+                },
+            }
+        );
+    }
 
     return res.status(200)
     .json(new ApiResponse(200, normalizeVideoMedia(video), "View count incremented!"))

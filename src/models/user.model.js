@@ -37,6 +37,18 @@ const userSchema= new Schema({
             ref:"Video"
         }
     ],
+    watchHistoryTimestamps:[
+        {
+            video: {
+                type: Schema.Types.ObjectId,
+                ref: "Video",
+            },
+            watchedAt: {
+                type: Date,
+                default: Date.now,
+            },
+        }
+    ],
 
     password: {
         type: String,

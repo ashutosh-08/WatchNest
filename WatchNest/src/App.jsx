@@ -20,6 +20,8 @@ import PlaylistDetail from './pages/PlaylistDetail';
 import Channel from './pages/Channel';
 import Settings from './pages/Settings';
 import Subscriptions from './pages/Subscriptions';
+import History from './pages/History';
+import Playlists from './pages/Playlists';
 
 function WatchRouteWrapper() {
   const { id } = useParams();
@@ -84,6 +86,22 @@ function AppShell() {
               element={
                 <ProtectedRoute>
                   <Profile />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/history"
+              element={
+                <ProtectedRoute>
+                  <History />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/playlists"
+              element={
+                <ProtectedRoute>
+                  <Playlists />
                 </ProtectedRoute>
               }
             />

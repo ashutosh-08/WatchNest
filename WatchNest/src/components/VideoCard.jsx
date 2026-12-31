@@ -79,7 +79,7 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
                 <img
                   src={getAvatarSrc(owner.avatar, ownerName)}
                   alt={ownerName}
-                  className="w-9 h-9 rounded-full object-cover border border-white/15 hover:border-[#00F0FF] transition"
+                  className="w-9 h-9 rounded-full object-cover border border-white/15 hover:border-white/45 transition"
                 />
               </Link>
             ) : (
@@ -92,7 +92,7 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
 
           <div className="min-w-0 flex-1">
             <Link to={`/watch/${video._id}`} className="block">
-              <h3 className="text-sm sm:text-base font-semibold text-white leading-snug line-clamp-2 hover:text-[#00F0FF] transition">
+              <h3 className="text-sm sm:text-base font-semibold text-white leading-snug line-clamp-2 hover:text-white/80 transition">
                 {video.title}
               </h3>
             </Link>
@@ -100,7 +100,7 @@ export default function VideoCard({ video, showOwner = true, actions = null }) {
               (ownerUsername ? (
                 <Link
                   to={`/channel/${ownerUsername}`}
-                  className="text-xs text-[#00F0FF]/90 hover:underline truncate mt-1 block"
+                  className="text-xs text-white/60 hover:text-white transition truncate mt-1 block"
                 >
                   @{ownerUsername}
                 </Link>

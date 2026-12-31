@@ -16,6 +16,7 @@ Sequential decision records for major features and architectural trade-offs in W
 | [ADR-0006](0006-structured-chapters-and-thumbnail-sidebar.md) | Structured Video Chapters & Thumbnail Sidebar | Accepted | December 2026 |
 | [ADR-0007](0007-persistent-floating-miniplayer.md) | Persistent Floating Miniplayer | Accepted | December 2026 |
 | [ADR-0008](0008-in-player-glass-controls-portal.md) | In-Player Frosted-Glass Pill Controls Portal | Accepted | December 2026 |
+| [ADR-0009](0009-watch-history-and-playlists.md) | Watch History, Watch Later, and Playlist Queue Auto-Advance | Accepted | December 2026 |
 
 ---
 

@@ -117,6 +117,12 @@ export const playlistService = {
   getUserPlaylists: (userId) =>
     api.get(`/playlists/user/${userId}`),
 
+  getMyPlaylists: () =>
+    api.get('/playlists/my'),
+
+  toggleWatchLater: (videoId) =>
+    api.post(`/playlists/watch-later/toggle/${videoId}`),
+
   getPlaylistById: (playlistId) =>
     api.get(`/playlists/${playlistId}`),
 };
@@ -136,6 +142,12 @@ export const userService = {
 
   updateCoverImage: (formData) =>
     api.patch('/users/update-cover-image', formData),
+
+  getWatchHistory: () =>
+    api.get('/users/history'),
+
+  removeFromWatchHistory: (videoId) =>
+    api.delete(`/users/history/${videoId}`),
 
   clearWatchHistory: () =>
     api.delete('/users/history'),

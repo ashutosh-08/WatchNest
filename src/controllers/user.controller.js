@@ -1,6 +1,7 @@
 import { asyncHandler } from "../utils/asyncHandler.js";
 import {ApiError} from  "../utils/ApiError.js"
 import {User} from "../models/user.model.js"
+import { Video } from "../models/video.model.js";
 import {uploadOnCloudinary, deleteFromCloudinary} from "../utils/cloudinary.js"
 import { ApiResponse } from "../utils/ApiResponse.js";
 import jwt from 'jsonwebtoken'
@@ -553,73 +554,127 @@ const getUserChannelProfile = asyncHandler(async (req, res) => {
 
 //Get user watch History (tested!)
 
-const getUserWatchHistory= asyncHandler(async(req,res)=>{
+const getUserWatchHistory = asyncHandler(async (req, res) => {
+    const userDoc = await User.findById(req.user._id)
+        .select("watchHistory watchHistoryTimestamps")
+        .lean();
 
- //IMP  //the document stored by mongodb through _id is not actually 
-    //a _id instead it is a string which gets converted through mongoose
-    const user= await User.aggregate([
+    const orderedIds = Array.isArray(userDoc?.watchHistory) ? userDoc.watchHistory : [];
+    if (orderedIds.length === 0) {
+        return res
+            .status(200)
+            .json(new ApiResponse(200, [], "Watch history fetched successfully!"));
+    }
+
+    const watchedAtMap = new Map();
+    for (const entry of userDoc?.watchHistoryTimestamps || []) {
+        if (entry?.video) {
+            watchedAtMap.set(entry.video.toString(), entry.watchedAt);
+        }
+    }
+
+    const videos = await Video.aggregate([
         {
-            // find all the documents with _id
-            $match:{
-                //now here we are getting user id through req.user._id but as we discussed it
-                //before, that id goes through mongoose is converted into mongodb string and then passed
-                //but aggreagtion piplines code doesnt pass through mongoose it goes directly.
-                //so we have to construct the mongoose object id
-                
-                _id: new mongoose.Types.ObjectId(req.user._id)
-
-            }
+            $match: {
+                _id: { $in: orderedIds },
+                isPublished: { $ne: false },
+            },
         },
         {
-            $lookup:{
-                from: "videos",
-                localField:"watchHistory",
-                foreignField:"_id",
-                as:"watchHistory",
-                pipeline :[
+            $lookup: {
+                from: "users",
+                localField: "owner",
+                foreignField: "_id",
+                pipeline: [
                     {
-                        //remember in this pipline we are inside video so have to write piplines with reference to video
-                        //we can write piplines inside pipelines called nested piplines
-                        //it is used when we have to collect data from another document also
-                        //here in our case owners data from user to show owner data in watchhistory
-                         $lookup:{
-                            from:"users",
-                            localField:"owner",
-                            foreignField:"_id",
-                            as:"owner",
-                            pipeline:[
-                                {
-                                //here we are using this pipline inside our video pipline which collect user data in owner
-                                //but in owner we get users multiple detail in form of array but we have to project only few fields 
-                                //so we use project
-                                $project:{
-                                    fullName:1,
-                                    username:1,
-                                    avatar:1
-                                }
-                            }
-                        ]
-                         }
+                        $project: {
+                            _id: 1,
+                            fullName: 1,
+                            username: 1,
+                            avatar: 1,
+                        },
                     },
-                    {
-                        //this pipline has nothing to do with backend but just adding to give 
-                        //easiness to fetch data from this api so, in frontend we
-                        //dont have to take data from an array by traversing the array they will get it by "." method
-                        $addFields:{
-                            owner:{
-                                $first:"$owner"
-                            }
-                        }
-                    }
-                ]
-            }
+                ],
+                as: "ownerDetails",
+            },
+        },
+        {
+            $unwind: {
+                path: "$ownerDetails",
+                preserveNullAndEmptyArrays: true,
+            },
+        },
+        {
+            $project: {
+                _id: 1,
+                title: 1,
+                description: 1,
+                videoFile: 1,
+                thumbnail: 1,
+                duration: 1,
+                views: 1,
+                createdAt: 1,
+                ownerDetails: 1,
+            },
+        },
+    ]);
+
+    const videoMap = new Map(videos.map((v) => [v._id.toString(), v]));
+    const ordered = [];
+    const seen = new Set();
+
+    for (const rawId of orderedIds) {
+        const key = rawId?.toString();
+        if (!key || seen.has(key)) continue;
+        const vid = videoMap.get(key);
+        if (!vid) continue;
+        seen.add(key);
+        ordered.push({
+            ...vid,
+            videoFile: toHttps(vid.videoFile),
+            thumbnail: toHttps(vid.thumbnail),
+            ownerDetails: vid.ownerDetails
+                ? {
+                      ...vid.ownerDetails,
+                      avatar: toHttps(vid.ownerDetails.avatar),
+                  }
+                : null,
+            owner: vid.ownerDetails
+                ? {
+                      ...vid.ownerDetails,
+                      avatar: toHttps(vid.ownerDetails.avatar),
+                  }
+                : null,
+            watchedAt: watchedAtMap.get(key) || vid.createdAt,
+        });
+    }
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, ordered, "Watch history fetched successfully!"));
+});
+
+const removeFromWatchHistory = asyncHandler(async (req, res) => {
+    const { videoId } = req.params;
+    if (!videoId || !mongoose.Types.ObjectId.isValid(videoId)) {
+        throw new ApiError(400, "Invalid Video ID!");
+    }
+
+    const videoObjId = new mongoose.Types.ObjectId(videoId);
+    await User.updateOne(
+        { _id: req.user._id },
+        {
+            $pull: {
+                watchHistory: videoObjId,
+                watchHistoryTimestamps: { video: videoObjId },
+            },
         }
-    ])
-    //send response to user as we use user[0] because in aggregation pipline se user ki first value hi chahaiye
-    //aur sirf watchhistory hi send karinge warna jada data bhejne ka kya matlab hai aur password aur token hatana bhi padega
-    res.status(200)
-    .json(new ApiResponse(200,user[0].watchHistory,"watch history fetched successfully!"))
-})
+    );
+
+    return res
+        .status(200)
+        .json(new ApiResponse(200, {}, "Video removed from watch history!"));
+});
 
 
 
@@ -658,6 +713,7 @@ const clearWatchHistory = asyncHandler(async (req, res) => {
         {
             $set: {
                 watchHistory: [],
+                watchHistoryTimestamps: [],
             },
         },
         { new: true }
@@ -680,5 +736,6 @@ export {
     UpdateUserCover,
     getUserChannelProfile,
     getUserWatchHistory,
+    removeFromWatchHistory,
     clearWatchHistory,
 }
